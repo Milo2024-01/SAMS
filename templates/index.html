@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+
+{% block public_content %}
+<!-- Navigation -->
+<nav class="public-nav">
+    <div class="nav-container">
+        <a href="{{ url_for('index') }}" class="nav-logo">
+            <i class="fas fa-graduation-cap"></i>
+            <span>SAMS</span>
+        </a>
+        <div class="nav-links">
+            <a href="{{ url_for('login') }}" class="btn btn-outline">Login</a>
+            <a href="{{ url_for('register') }}" class="btn btn-primary">Apply Now</a>
+        </div>
+    </div>
+</nav>
+
+<!-- Hero Section -->
+<section class="hero">
+    <div class="hero-content">
+        <h1>Scholarship Application Management System</h1>
+        <p>Your gateway to educational opportunities. Apply for scholarships, track your application status, and manage your academic journey.</p>
+        <div class="hero-buttons">
+            <a href="{{ url_for('register') }}" class="btn btn-primary btn-lg">
+                <i class="fas fa-user-plus"></i> Create Account
+            </a>
+            <a href="#scholarships" class="btn btn-outline btn-lg">
+                <i class="fas fa-search"></i> Browse Scholarships
+            </a>
+        </div>
+    </div>
+    <div class="hero-image">
+        <img src="https://illustrations.popsy.co/amber/student-graduation.svg" alt="Student Graduation">
+    </div>
+</section>
+
+<!-- Features Section -->
+<section class="features">
+    <div class="section-header">
+        <h2>Why Choose SAMS?</h2>
+        <p>Our platform simplifies the scholarship application process</p>
+    </div>
+    <div class="features-grid">
+        <div class="feature-card">
+            <div class="feature-icon">
+                <i class="fas fa-file-upload"></i>
+            </div>
+            <h3>Easy Application</h3>
+            <p>Submit your scholarship applications online with our user-friendly interface.</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">
+                <i class="fas fa-robot"></i>
+            </div>
+            <h3>OCR Technology</h3>
+            <p>Automatic document scanning and data extraction saves you time.</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">
+                <i class="fas fa-bell"></i>
+            </div>
+            <h3>Real-time Updates</h3>
+            <p>Get notified instantly about your application status changes.</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">
+                <i class="fas fa-signature"></i>
+            </div>
+            <h3>E-Signature</h3>
+            <p>Sign scholarship agreements digitally without printing documents.</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">
+                <i class="fas fa-chart-line"></i>
+            </div>
+            <h3>Progress Tracking</h3>
+            <p>Monitor your scholarship compliance and renewal status.</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">
+                <i class="fas fa-shield-alt"></i>
+            </div>
+            <h3>Secure & Private</h3>
+            <p>Your data is protected with industry-standard security measures.</p>
+        </div>
+    </div>
+</section>
+
+<!-- Available Scholarships -->
+<section class="scholarships" id="scholarships">
+    <div class="section-header">
+        <h2>Available Scholarships</h2>
+        <p>Explore our scholarship programs</p>
+    </div>
+    <div class="scholarships-grid">
+        {% if scholarships %}
+            {% for scholarship in scholarships %}
+            <div class="scholarship-card">
+                <div class="scholarship-header">
+                    <span class="scholarship-badge">{{ scholarship.scholarship_type|replace('_', ' ')|title }}</span>
+                    <span class="scholarship-amount">Up to {{ scholarship.coverage_levels.split(',')[0] if scholarship.coverage_levels else '100' }}%</span>
+                </div>
+                <h3>{{ scholarship.name }}</h3>
+                <p>{{ scholarship.description[:100] }}{% if scholarship.description|length > 100 %}...{% endif %}</p>
+                <div class="scholarship-details">
+                    <div class="detail-item">
+                        <i class="fas fa-users"></i>
+                        <span>{{ scholarship.slots - scholarship.slots_filled }} of {{ scholarship.slots }} slots</span>
+                    </div>
+                    {% if scholarship.min_gpa %}
+                    <div class="detail-item">
+                        <i class="fas fa-star"></i>
+                        <span>Min GPA: {{ scholarship.min_gpa }}</span>
+                    </div>
+                    {% endif %}
+                </div>
+                <a href="{{ url_for('register') }}" class="btn btn-primary btn-block">Apply Now</a>
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty-state">
+                <i class="fas fa-folder-open"></i>
+                <h3>No scholarships available</h3>
+                <p>Check back later for new opportunities</p>
+            </div>
+        {% endif %}
+    </div>
+</section>
+
+<!-- How It Works -->
+<section class="how-it-works">
+    <div class="section-header">
+        <h2>How It Works</h2>
+        <p>Simple steps to your scholarship</p>
+    </div>
+    <div class="steps-container">
+        <div class="step">
+            <div class="step-number">1</div>
+            <h3>Create Account</h3>
+            <p>Register with your email and personal information</p>
+        </div>
+        <div class="step-connector"></div>
+        <div class="step">
+            <div class="step-number">2</div>
+            <h3>Apply</h3>
+            <p>Select a scholarship and fill out the application form</p>
+        </div>
+        <div class="step-connector"></div>
+        <div class="step">
+            <div class="step-number">3</div>
+            <h3>Upload Documents</h3>
+            <p>Upload required documents for automatic OCR processing</p>
+        </div>
+        <div class="step-connector"></div>
+        <div class="step">
+            <div class="step-number">4</div>
+            <h3>Get Results</h3>
+            <p>Receive notification and sign agreement if approved</p>
+        </div>
+    </div>
+</section>
+
+<!-- Footer -->
+<footer class="public-footer">
+    <div class="footer-content">
+        <div class="footer-section">
+            <div class="footer-logo">
+                <i class="fas fa-graduation-cap"></i>
+                <span>SAMS</span>
+            </div>
+            <p>Scholarship Application Management System</p>
+        </div>
+        <div class="footer-section">
+            <h4>Quick Links</h4>
+            <a href="#">About Us</a>
+            <a href="#scholarships">Scholarships</a>
+            <a href="{{ url_for('login') }}">Login</a>
+            <a href="{{ url_for('register') }}">Register</a>
+        </div>
+        <div class="footer-section">
+            <h4>Contact</h4>
+            <p><i class="fas fa-envelope"></i> support@sams.edu.ph</p>
+            <p><i class="fas fa-phone"></i> (02) 123-4567</p>
+        </div>
+    </div>
+    <div class="footer-bottom">
+        <p>&copy; 2026 SAMS. All rights reserved.</p>
+    </div>
+</footer>
+{% endblock %}

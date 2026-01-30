@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+
+{% block title %}Application Details{% endblock %}
+{% block page_title %}Application Details{% endblock %}
+
+{% block content %}
+<div class="application-detail-page">
+    <!-- Status Banner -->
+    <div class="status-banner status-banner-{{ application.status }}">
+        <div class="status-info">
+            <span class="status-badge status-{{ application.status }} large">
+                {% if application.status == 'draft' %}
+                <i class="fas fa-edit"></i>
+                {% elif application.status == 'submitted' %}
+                <i class="fas fa-paper-plane"></i>
+                {% elif application.status == 'under_review' %}
+                <i class="fas fa-search"></i>
+                {% elif application.status == 'for_interview' %}
+                <i class="fas fa-calendar"></i>
+                {% elif application.status == 'approved' %}
+                <i class="fas fa-check-circle"></i>
+                {% elif application.status == 'rejected' %}
+                <i class="fas fa-times-circle"></i>
+                {% elif application.status == 'active' %}
+                <i class="fas fa-award"></i>
+                {% endif %}
+                {{ application.status|replace('_', ' ')|title }}
+            </span>
+            <p>
+                {% if application.status == 'draft' %}
+                Your application is saved as a draft. Please complete and submit it.
+                {% elif application.status == 'submitted' %}
+                Your application has been submitted and is waiting for review.
+                {% elif application.status == 'under_review' %}
+                Your application is currently being reviewed by the scholarship committee.
+                {% elif application.status == 'for_interview' %}
+                You have been shortlisted for an interview. Please check your schedule.
+                {% elif application.status == 'approved' %}
+                Congratulations! Your application has been approved. Please sign the agreement.
+                {% elif application.status == 'rejected' %}
+                We're sorry, your application was not approved this time.
+                {% elif application.status == 'active' %}
+                You are an active scholar! Keep up the good work.
+                {% endif %}
+            </p>
+        </div>
+        
+        <div class="status-actions">
+            {% if application.status == 'draft' %}
+            <a href="{{ url_for('student_upload_documents', application_id=application.id) }}" class="btn btn-primary">
+                <i class="fas fa-upload"></i> Upload Documents
+            </a>
+            {% elif application.status == 'approved' and not application.agreement_accepted %}
+            <a href="{{ url_for('student_sign_agreement', application_id=application.id) }}" class="btn btn-success">
+                <i class="fas fa-signature"></i> Sign Agreement
+            </a>
+            {% endif %}
+        </div>
+    </div>
+    
+    <div class="detail-grid">
+        <!-- Scholarship Info -->
+        <div class="detail-card">
+            <div class="card-header">
+                <h3><i class="fas fa-award"></i> Scholarship Information</h3>
+            </div>
+            <div class="card-body">
+                <div class="info-row">
+                    <span class="label">Scholarship</span>
+                    <span class="value">{{ application.scholarship.name }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">Amount</span>
+                    <span class="value highlight">₱{{ "{:,.0f}".format(application.scholarship.amount) }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">Academic Year</span>
+                    <span class="value">{{ application.scholarship.academic_year }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">Semester</span>
+                    <span class="value">{{ application.scholarship.semester }}</span>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Application Info -->
+        <div class="detail-card">
+            <div class="card-header">
+                <h3><i class="fas fa-file-alt"></i> Application Information</h3>
+            </div>
+            <div class="card-body">
+                <div class="info-row">
+                    <span class="label">School</span>
+                    <span class="value">{{ application.school_name or 'N/A' }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">Course</span>
+                    <span class="value">{{ application.course or 'N/A' }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">Year Level</span>
+                    <span class="value">{{ application.year_level or 'N/A' }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">GPA</span>
+                    <span class="value">{{ application.gpa or 'N/A' }}</span>
+                </div>
+                <div class="info-row">
+                    <span class="label">Family Income</span>
+                    <span class="value">{% if application.family_income %}₱{{ "{:,.0f}".format(application.family_income) }}{% else %}N/A{% endif %}</span>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Documents -->
+        <div class="detail-card">
+            <div class="card-header">
+                <h3><i class="fas fa-paperclip"></i> Documents</h3>
+                {% if application.status == 'draft' %}
+                <a href="{{ url_for('student_upload_documents', application_id=application.id) }}" class="btn btn-sm btn-outline">
+                    <i class="fas fa-plus"></i> Add
+                </a>
+                {% endif %}
+            </div>
+            <div class="card-body">
+                {% if application.documents %}
+                <div class="documents-list compact">
+                    {% for doc in application.documents %}
+                    <div class="document-item compact">
+                        <i class="fas fa-file-alt"></i>
+                        <span class="doc-name">{{ doc.document_type|replace('_', ' ')|title }}</span>
+                        <span class="doc-status">
+                            {% if doc.is_verified %}
+                            <i class="fas fa-check-circle text-success"></i>
+                            {% else %}
+                            <i class="fas fa-clock text-warning"></i>
+                            {% endif %}
+                        </span>
+                        <a href="{{ url_for('uploaded_file', filename=doc.filename) }}" target="_blank" class="btn btn-sm btn-ghost">
+                            <i class="fas fa-eye"></i>
+                        </a>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-muted">No documents uploaded</p>
+                {% endif %}
+            </div>
+        </div>
+        
+        <!-- Timeline -->
+        <div class="detail-card">
+            <div class="card-header">
+                <h3><i class="fas fa-history"></i> Timeline</h3>
+            </div>
+            <div class="card-body">
+                <div class="timeline">
+                    <div class="timeline-item">
+                        <div class="timeline-marker"></div>
+                        <div class="timeline-content">
+                            <h4>Application Created</h4>
+                            <p>{{ application.created_at.strftime('%B %d, %Y at %I:%M %p') }}</p>
+                        </div>
+                    </div>
+                    {% if application.submitted_at %}
+                    <div class="timeline-item">
+                        <div class="timeline-marker"></div>
+                        <div class="timeline-content">
+                            <h4>Submitted</h4>
+                            <p>{{ application.submitted_at.strftime('%B %d, %Y at %I:%M %p') }}</p>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% if application.review_date %}
+                    <div class="timeline-item">
+                        <div class="timeline-marker"></div>
+                        <div class="timeline-content">
+                            <h4>Reviewed</h4>
+                            <p>{{ application.review_date.strftime('%B %d, %Y at %I:%M %p') }}</p>
+                            {% if application.review_notes %}
+                            <p class="notes">{{ application.review_notes }}</p>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% if application.approved_at %}
+                    <div class="timeline-item">
+                        <div class="timeline-marker success"></div>
+                        <div class="timeline-content">
+                            <h4>Approved</h4>
+                            <p>{{ application.approved_at.strftime('%B %d, %Y at %I:%M %p') }}</p>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% if application.signed_at %}
+                    <div class="timeline-item">
+                        <div class="timeline-marker success"></div>
+                        <div class="timeline-content">
+                            <h4>Agreement Signed</h4>
+                            <p>{{ application.signed_at.strftime('%B %d, %Y at %I:%M %p') }}</p>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Submit Button for Draft -->
+    {% if application.status == 'draft' and application.documents|length > 0 %}
+    <div class="submit-section">
+        <form action="{{ url_for('student_submit_application', application_id=application.id) }}" method="POST">
+            <div class="submit-notice">
+                <i class="fas fa-info-circle"></i>
+                <p>Please review all information before submitting. You cannot edit your application after submission.</p>
+            </div>
+            <button type="submit" class="btn btn-primary btn-lg">
+                <i class="fas fa-paper-plane"></i> Submit Application
+            </button>
+        </form>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

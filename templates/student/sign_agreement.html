@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+
+{% block title %}Sign Agreement{% endblock %}
+{% block page_title %}Scholarship Agreement{% endblock %}
+
+{% block extra_css %}
+<style>
+.signature-pad {
+    border: 2px dashed #ddd;
+    border-radius: 8px;
+    background: #f9f9f9;
+    cursor: crosshair;
+}
+.signature-pad:hover {
+    border-color: var(--primary-color);
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="sign-agreement-page">
+    <!-- Congratulations Banner -->
+    <div class="congrats-banner">
+        <div class="confetti-icon">🎉</div>
+        <h2>Congratulations!</h2>
+        <p>Your application for <strong>{{ application.scholarship.name }}</strong> has been approved!</p>
+        <p class="amount">Approved Coverage: <strong>{{ application.approved_coverage or application.recommended_coverage }}% Tuition Discount</strong></p>
+    </div>
+    
+    <!-- Agreement Document -->
+    <div class="agreement-card">
+        <div class="card-header">
+            <h3><i class="fas fa-file-contract"></i> Scholarship Contract (Step 19)</h3>
+        </div>
+        <div class="card-body">
+            <div class="agreement-content">
+                <h4>SCHOLARSHIP CONTRACT</h4>
+                
+                <p><strong>This Contract</strong> is entered into by and between:</p>
+                
+                <p><strong>STI COLLEGE</strong>, hereinafter referred to as the "INSTITUTION";</p>
+                
+                <p>- and -</p>
+                
+                <p><strong>{{ current_user.full_name }}</strong>, enrolled in {{ application.course or 'the program' }}, hereinafter referred to as the "SCHOLAR".</p>
+                
+                <h5>WITNESSETH:</h5>
+                
+                <p>WHEREAS, the INSTITUTION is offering a scholarship grant under the <strong>{{ application.scholarship.name }}</strong> ({{ application.scholarship.scholarship_type | replace('_', ' ') | title }}) program;</p>
+                
+                <p>WHEREAS, the SCHOLAR has applied for and has been accepted as a beneficiary of the scholarship grant;</p>
+                
+                <p>NOW, THEREFORE, for and in consideration of the foregoing premises and mutual covenants herein contained, the parties agree as follows:</p>
+                
+                <h5>Article I - GRANT</h5>
+                <p>The INSTITUTION shall provide the SCHOLAR with a tuition discount of <strong>{{ application.approved_coverage or application.recommended_coverage }}%</strong> under the {{ application.scholarship.name }} program.</p>
+                
+                <h5>Article II - SCHOLAR'S DUTIES AND OBLIGATIONS</h5>
+                <p>The SCHOLAR agrees to:</p>
+                <ol>
+                    <li>Render <strong>{{ application.scholarship.student_assistance_hours or 50 }} hours of Student Assistance</strong> per term in the assigned department;</li>
+                    <li>Maintain a General Weighted Average (GPA) of <strong>{{ application.scholarship.required_gpa or '85%' }}</strong> or higher;</li>
+                    <li>Not have any grade below <strong>{{ application.scholarship.max_failing_grade or '75' }}</strong>;</li>
+                    <li>Submit grades and other required documents within the prescribed deadlines;</li>
+                    <li>Remain in good academic and disciplinary standing;</li>
+                    <li>Attend required scholarship orientations and activities;</li>
+                    <li>Report any change in enrollment status immediately to the Scholarship Coordinator.</li>
+                </ol>
+                
+                <h5>Article III - GROUNDS FOR TERMINATION</h5>
+                <p>The scholarship may be terminated if the SCHOLAR:</p>
+                <ol>
+                    <li>Fails to maintain the required GPA;</li>
+                    <li>Has any grade below the minimum threshold;</li>
+                    <li>Fails to complete the required Student Assistance hours;</li>
+                    <li>Drops out of school or shifts to a non-covered program;</li>
+                    <li>Is found guilty of any disciplinary offense;</li>
+                    <li>Provides false information in the application.</li>
+                </ol>
+                
+                <h5>Article IV - TERM-BY-TERM RENEWAL</h5>
+                <p>This scholarship is subject to term-by-term renewal based on compliance with the requirements stated above. The SCHOLAR must re-apply and submit the necessary documents before each term.</p>
+                
+                <h5>Article V - DATA PRIVACY</h5>
+                <p>The SCHOLAR consents to the collection and processing of personal information in accordance with the Data Privacy Act of 2012 (Republic Act No. 10173).</p>
+                
+                <p class="agreement-date">Date: {{ application.campus_director_approved_at.strftime('%B %d, %Y') if application.campus_director_approved_at else 'N/A' }}</p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- E-Signature Section -->
+    <div class="signature-card">
+        <div class="card-header">
+            <h3><i class="fas fa-signature"></i> Digital Signature</h3>
+        </div>
+        <div class="card-body">
+            <form method="POST" action="{{ url_for('student_sign_agreement', application_id=application.id) }}" id="signatureForm">
+                <p class="signature-instructions">Please sign below to accept the scholarship agreement:</p>
+                
+                <div class="signature-container">
+                    <canvas id="signaturePad" class="signature-pad" width="600" height="200"></canvas>
+                    <input type="hidden" name="signature_data" id="signatureData">
+                </div>
+                
+                <div class="signature-actions">
+                    <button type="button" class="btn btn-outline" onclick="clearSignature()">
+                        <i class="fas fa-eraser"></i> Clear
+                    </button>
+                </div>
+                
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="agree_terms" id="agreeTerms" required>
+                        <span class="checkmark"></span>
+                        I have read and agree to the terms and conditions of this scholarship agreement.
+                    </label>
+                </div>
+                
+                <button type="submit" class="btn btn-success btn-lg btn-block" id="submitBtn">
+                    <i class="fas fa-check"></i> Sign & Accept Agreement
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+// Signature pad functionality
+const canvas = document.getElementById('signaturePad');
+const ctx = canvas.getContext('2d');
+let isDrawing = false;
+let lastX = 0;
+let lastY = 0;
+
+// Set canvas background
+ctx.fillStyle = '#f9f9f9';
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+// Drawing settings
+ctx.strokeStyle = '#000';
+ctx.lineWidth = 2;
+ctx.lineCap = 'round';
+ctx.lineJoin = 'round';
+
+function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    if (e.touches) {
+        return {
+            x: e.touches[0].clientX - rect.left,
+            y: e.touches[0].clientY - rect.top
+        };
+    }
+    return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+    };
+}
+
+function startDrawing(e) {
+    isDrawing = true;
+    const pos = getPos(e);
+    lastX = pos.x;
+    lastY = pos.y;
+}
+
+function draw(e) {
+    if (!isDrawing) return;
+    e.preventDefault();
+    
+    const pos = getPos(e);
+    
+    ctx.beginPath();
+    ctx.moveTo(lastX, lastY);
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+    
+    lastX = pos.x;
+    lastY = pos.y;
+}
+
+function stopDrawing() {
+    isDrawing = false;
+}
+
+// Mouse events
+canvas.addEventListener('mousedown', startDrawing);
+canvas.addEventListener('mousemove', draw);
+canvas.addEventListener('mouseup', stopDrawing);
+canvas.addEventListener('mouseout', stopDrawing);
+
+// Touch events
+canvas.addEventListener('touchstart', startDrawing);
+canvas.addEventListener('touchmove', draw);
+canvas.addEventListener('touchend', stopDrawing);
+
+function clearSignature() {
+    ctx.fillStyle = '#f9f9f9';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+// Form submission
+document.getElementById('signatureForm').addEventListener('submit', function(e) {
+    // Check if signature is empty
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const pixels = imageData.data;
+    let isEmpty = true;
+    
+    for (let i = 0; i < pixels.length; i += 4) {
+        // Check if any pixel is not the background color
+        if (pixels[i] !== 249 || pixels[i + 1] !== 249 || pixels[i + 2] !== 249) {
+            isEmpty = false;
+            break;
+        }
+    }
+    
+    if (isEmpty) {
+        e.preventDefault();
+        alert('Please provide your signature before submitting.');
+        return;
+    }
+    
+    // Convert canvas to base64
+    document.getElementById('signatureData').value = canvas.toDataURL('image/png');
+});
+</script>
+{% endblock %}

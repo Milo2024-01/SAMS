@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block title %}Pending Contracts{% endblock %}
+{% block page_title %}Scholarship Contracts{% endblock %}
+
+{% block content %}
+<div class="contracts-page">
+    <!-- Header -->
+    <div class="page-header-actions">
+        <div class="filter-group">
+            <select id="statusFilter" class="form-select">
+                <option value="">All Status</option>
+                <option value="approved">Approved - Pending Contract</option>
+                <option value="contract_pending">Contract Being Prepared</option>
+            </select>
+        </div>
+    </div>
+    
+    {% if applications %}
+    <div class="table-container">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Reference #</th>
+                    <th>Applicant</th>
+                    <th>Scholarship</th>
+                    <th>Coverage</th>
+                    <th>Approved Date</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for app in applications %}
+                <tr>
+                    <td><strong>{{ app.reference_number }}</strong></td>
+                    <td>
+                        <div class="applicant-info">
+                            <strong>{{ app.applicant.full_name }}</strong>
+                            <span class="text-muted">{{ app.applicant.email }}</span>
+                        </div>
+                    </td>
+                    <td>{{ app.scholarship.name }}</td>
+                    <td><span class="badge badge-success">{{ app.approved_coverage or app.recommended_coverage }}%</span></td>
+                    <td>{{ app.campus_director_review_date.strftime('%b %d, %Y') if app.campus_director_review_date else 'N/A' }}</td>
+                    <td>
+                        {% if app.current_stage == 'approved' %}
+                        <span class="status-badge status-pending">Pending Contract</span>
+                        {% elif app.current_stage == 'contract_pending' %}
+                        <span class="status-badge status-review">In Progress</span>
+                        {% else %}
+                        <span class="status-badge">{{ app.current_stage|replace('_', ' ')|title }}</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <a href="{{ url_for('coordinator_prepare_contract', application_id=app.id) }}" class="btn btn-sm btn-primary">
+                            <i class="fas fa-file-signature"></i> Prepare Contract
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <i class="fas fa-file-contract"></i>
+        <h3>No Pending Contracts</h3>
+        <p>All approved applications have been processed.</p>
+    </div>
+    {% endif %}
+</div>
+
+<style>
+.contracts-page {
+    padding: 20px;
+}
+
+.page-header-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 20px;
+}
+
+.applicant-info {
+    display: flex;
+    flex-direction: column;
+}
+
+.applicant-info .text-muted {
+    font-size: 0.85rem;
+    color: #666;
+}
+</style>
+{% endblock %}

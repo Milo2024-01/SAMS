@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+
+{% block title %}Registrar Dashboard{% endblock %}
+{% block page_title %}School Registrar Dashboard{% endblock %}
+
+{% block content %}
+<div class="dashboard-page">
+    <!-- Stats Cards -->
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-icon"><i class="fas fa-file-alt"></i></div>
+            <div class="stat-content">
+                <span class="stat-value">{{ pending }}</span>
+                <span class="stat-label">Pending Verification</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon success"><i class="fas fa-check-circle"></i></div>
+            <div class="stat-content">
+                <span class="stat-value">{{ verified_today }}</span>
+                <span class="stat-label">Verified Today</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Workflow Info -->
+    <div class="info-card">
+        <h3><i class="fas fa-info-circle"></i> Your Role in the Process (Step 8-9)</h3>
+        <p>As School Registrar, you are responsible for:</p>
+        <ul>
+            <li><strong>Step 8:</strong> Review and confirm the completeness and authenticity of all submitted documentary requirements.</li>
+            <li><strong>Step 9:</strong> If approved, sign the Scholarship Endorsement Form and forward to Interview Panel.</li>
+            <li>If not approved, conduct a meeting with the applicant and return all submitted documents.</li>
+        </ul>
+        <p class="timeline"><i class="fas fa-clock"></i> Timeline: Day 2-3</p>
+    </div>
+    
+    <!-- Pending Applications -->
+    <div class="table-card">
+        <div class="card-header">
+            <h3><i class="fas fa-list"></i> Applications Pending Verification</h3>
+            <a href="{{ url_for('registrar_applications') }}" class="btn btn-sm btn-outline">View All</a>
+        </div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Reference</th>
+                    <th>Applicant</th>
+                    <th>Scholarship</th>
+                    <th>Documents</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for app in pending_applications %}
+                <tr>
+                    <td><code>{{ app.reference_number }}</code></td>
+                    <td>{{ app.applicant.full_name }}</td>
+                    <td>{{ app.scholarship.name }}</td>
+                    <td>{{ app.documents | length }} files</td>
+                    <td>
+                        <a href="{{ url_for('registrar_review_application', application_id=app.id) }}" class="btn btn-sm btn-primary">
+                            <i class="fas fa-clipboard-check"></i> Verify
+                        </a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" class="text-center">No pending verifications</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<style>
+.info-card {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    margin-bottom: 1.5rem;
+    box-shadow: var(--card-shadow);
+}
+.info-card h3 {
+    margin-bottom: 1rem;
+    color: var(--primary-color);
+}
+.info-card ul {
+    margin: 1rem 0;
+    padding-left: 1.5rem;
+}
+.timeline {
+    margin-top: 1rem;
+    color: var(--primary-color);
+    font-weight: 600;
+}
+</style>
+{% endblock %}

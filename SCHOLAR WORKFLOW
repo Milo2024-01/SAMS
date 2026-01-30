@@ -1,0 +1,30 @@
+Registrar Role
+    registrar/review_application.html - Document verification interface (Steps 8-9)
+    registrar/applications.html - Applications list with verification status
+
+Interview Panel Role
+    interview_panel/dashboard.html - Dashboard with interview scheduling and assessment criteria (Steps 10-13)
+    interview_panel/review_application.html - Interview assessment form with scoring (academic, financial, motivation, character)
+    interview_panel/applications.html - Applications awaiting interview
+    interview_panel/schedule_interview.html - Interview scheduling form
+
+Campus Director Role
+    campus_director/dashboard.html - Final approval dashboard with coverage distribution (Steps 14-16)
+    campus_director/review_application.html - Comprehensive review with endorsement trail
+    campus_director/applications.html - Applications for final approval
+
+Cashier Role
+    cashier/dashboard.html - Fee assessment dashboard (Steps 20-21)
+    cashier/fee_assessment.html - Fee calculation with discount based on coverage
+    cashier/applications.html - Scholars pending fee processing
+
+Coordinator Role
+    coordinator/prepare_contract.html - Contract generation interface (Steps 17-18)
+    coordinator/scholar_orientation.html - Orientation management with agenda and attendance
+    Updated coordinator/dashboard.html - Reflects new workflow (Steps 17-19, 24-28)
+
+Admin/Scholarship Committee
+    admin/scholarship_committee.html - Committee dashboard (Steps 29-32)
+    admin/committee_review.html - Bulk review interface with type/coverage filtering
+    admin/exception_review.html - Exception request processing (GPA, hours, grade, reinstatement)
+    admin/enrollment_report.html - Comprehensive enrollment reporting with export

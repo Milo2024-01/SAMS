@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+
+{% block title %}Review Application{% endblock %}
+{% block page_title %}Review Application{% endblock %}
+
+{% block content %}
+<div class="review-application-page">
+    <!-- Applicant Header -->
+    <div class="applicant-header">
+        <div class="applicant-info">
+            <div class="avatar-lg">{{ application.applicant.first_name[0] }}{{ application.applicant.last_name[0] }}</div>
+            <div>
+                <h2>{{ application.applicant.full_name }}</h2>
+                <p>{{ application.applicant.email }} | {{ application.applicant.phone or 'No phone' }}</p>
+            </div>
+        </div>
+        <div class="application-status">
+            <span class="status-badge status-{{ application.status }} large">{{ application.status|replace('_', ' ')|title }}</span>
+        </div>
+    </div>
+    
+    <div class="review-grid">
+        <!-- Application Details -->
+        <div class="review-card">
+            <div class="card-header">
+                <h3><i class="fas fa-file-alt"></i> Application Details</h3>
+            </div>
+            <div class="card-body">
+                <div class="detail-grid">
+                    <div class="detail-item">
+                        <label>Scholarship</label>
+                        <value>{{ application.scholarship.name }}</value>
+                    </div>
+                    <div class="detail-item">
+                        <label>Amount</label>
+                        <value class="highlight">₱{{ "{:,.0f}".format(application.scholarship.amount) }}</value>
+                    </div>
+                    <div class="detail-item">
+                        <label>School</label>
+                        <value>{{ application.school_name or 'N/A' }}</value>
+                    </div>
+                    <div class="detail-item">
+                        <label>Course</label>
+                        <value>{{ application.course or 'N/A' }}</value>
+                    </div>
+                    <div class="detail-item">
+                        <label>Year Level</label>
+                        <value>{{ application.year_level or 'N/A' }}</value>
+                    </div>
+                    <div class="detail-item">
+                        <label>GPA</label>
+                        <value>
+                            <span class="gpa-badge {% if application.gpa and application.gpa <= application.scholarship.min_gpa %}good{% else %}warning{% endif %}">
+                                {{ application.gpa or 'N/A' }}
+                            </span>
+                            <small>(Required: {{ application.scholarship.min_gpa }})</small>
+                        </value>
+                    </div>
+                    <div class="detail-item">
+                        <label>Family Income</label>
+                        <value>
+                            {% if application.family_income %}
+                            ₱{{ "{:,.0f}".format(application.family_income) }}
+                            {% if application.scholarship.max_income %}
+                            <small>(Max: ₱{{ "{:,.0f}".format(application.scholarship.max_income) }})</small>
+                            {% endif %}
+                            {% else %}
+                            N/A
+                            {% endif %}
+                        </value>
+                    </div>
+                    <div class="detail-item">
+                        <label>Submitted</label>
+                        <value>{{ application.submitted_at.strftime('%B %d, %Y') if application.submitted_at else 'Not submitted' }}</value>
+                    </div>
+                </div>
+                
+                {% if application.essay %}
+                <div class="essay-section">
+                    <label>Personal Statement</label>
+                    <div class="essay-content">{{ application.essay }}</div>
+                </div>
+                {% endif %}
+                
+                {% if application.special_circumstances %}
+                <div class="essay-section">
+                    <label>Special Circumstances</label>
+                    <div class="essay-content">{{ application.special_circumstances }}</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        
+        <!-- Documents -->
+        <div class="review-card">
+            <div class="card-header">
+                <h3><i class="fas fa-paperclip"></i> Documents</h3>
+            </div>
+            <div class="card-body">
+                {% if documents %}
+                <div class="documents-review-list">
+                    {% for doc in documents %}
+                    <div class="document-review-item">
+                        <div class="doc-preview">
+                            {% if doc.mime_type and 'image' in doc.mime_type %}
+                            <img src="{{ url_for('uploaded_file', filename=doc.filename) }}" alt="{{ doc.document_type }}">
+                            {% else %}
+                            <i class="fas fa-file-pdf"></i>
+                            {% endif %}
+                        </div>
+                        <div class="doc-info">
+                            <h4>{{ doc.document_type|replace('_', ' ')|title }}</h4>
+                            <p>{{ doc.original_filename }}</p>
+                            <p class="doc-meta">
+                                Uploaded: {{ doc.uploaded_at.strftime('%B %d, %Y') }}
+                                {% if doc.ocr_processed %}
+                                | <span class="text-info"><i class="fas fa-magic"></i> OCR: {{ (doc.ocr_confidence * 100)|int }}%</span>
+                                {% endif %}
+                            </p>
+                        </div>
+                        <div class="doc-status">
+                            {% if doc.is_verified %}
+                            <span class="status-badge status-approved"><i class="fas fa-check"></i> Verified</span>
+                            {% else %}
+                            <form action="{{ url_for('coordinator_verify_document', application_id=application.id, document_id=doc.id) }}" method="POST" class="inline-form">
+                                <button type="submit" class="btn btn-sm btn-success">
+                                    <i class="fas fa-check"></i> Verify
+                                </button>
+                            </form>
+                            {% endif %}
+                        </div>
+                        <div class="doc-actions">
+                            <a href="{{ url_for('uploaded_file', filename=doc.filename) }}" target="_blank" class="btn btn-sm btn-outline">
+                                <i class="fas fa-external-link-alt"></i>
+                            </a>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="empty-state small">
+                    <i class="fas fa-file"></i>
+                    <p>No documents uploaded</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        
+        <!-- OCR Data -->
+        {% if application.ocr_extracted_data %}
+        <div class="review-card">
+            <div class="card-header">
+                <h3><i class="fas fa-robot"></i> OCR Extracted Data</h3>
+                <span class="badge badge-info">{{ 'Verified' if application.ocr_verified else 'Pending Review' }}</span>
+            </div>
+            <div class="card-body">
+                <pre class="ocr-data-display">{{ application.ocr_extracted_data }}</pre>
+            </div>
+        </div>
+        {% endif %}
+        
+        <!-- Interviews -->
+        {% if application.interviews %}
+        <div class="review-card">
+            <div class="card-header">
+                <h3><i class="fas fa-calendar"></i> Interview History</h3>
+            </div>
+            <div class="card-body">
+                {% for interview in application.interviews %}
+                <div class="interview-record">
+                    <div class="interview-info">
+                        <p><strong>Date:</strong> {{ interview.scheduled_date.strftime('%B %d, %Y at %I:%M %p') }}</p>
+                        <p><strong>Location:</strong> {{ interview.location or 'Online' }}</p>
+                        <p><strong>Status:</strong> <span class="status-badge status-{{ interview.status }}">{{ interview.status|title }}</span></p>
+                    </div>
+                    {% if interview.status == 'completed' %}
+                    <div class="interview-result">
+                        <p><strong>Score:</strong> {{ interview.interview_score or 'N/A' }}</p>
+                        {% if interview.interview_notes %}
+                        <p><strong>Notes:</strong> {{ interview.interview_notes }}</p>
+                        {% endif %}
+                    </div>
+                    {% elif interview.status in ['scheduled', 'confirmed'] %}
+                    <form action="{{ url_for('coordinator_complete_interview', interview_id=interview.id) }}" method="POST" class="interview-complete-form">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Score (1-10)</label>
+                                <input type="number" name="score" min="1" max="10" step="0.5" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Notes</label>
+                                <textarea name="notes" rows="2"></textarea>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-success">
+                            <i class="fas fa-check"></i> Complete Interview
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+        
+        <!-- Decision Panel -->
+        {% if application.status in ['submitted', 'under_review', 'for_interview'] %}
+        <div class="review-card decision-card">
+            <div class="card-header">
+                <h3><i class="fas fa-gavel"></i> Make Decision</h3>
+            </div>
+            <div class="card-body">
+                <form action="{{ url_for('coordinator_application_decision', application_id=application.id) }}" method="POST">
+                    <div class="form-group">
+                        <label>Decision</label>
+                        <div class="decision-buttons">
+                            <label class="decision-option approve">
+                                <input type="radio" name="decision" value="approve" required>
+                                <div class="option-content">
+                                    <i class="fas fa-check-circle"></i>
+                                    <span>Approve</span>
+                                </div>
+                            </label>
+                            <label class="decision-option interview">
+                                <input type="radio" name="decision" value="interview">
+                                <div class="option-content">
+                                    <i class="fas fa-calendar"></i>
+                                    <span>For Interview</span>
+                                </div>
+                            </label>
+                            <label class="decision-option reject">
+                                <input type="radio" name="decision" value="reject">
+                                <div class="option-content">
+                                    <i class="fas fa-times-circle"></i>
+                                    <span>Reject</span>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="notes">Review Notes</label>
+                        <textarea id="notes" name="notes" rows="3" placeholder="Add notes about your decision..."></textarea>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary btn-lg">
+                        <i class="fas fa-paper-plane"></i> Submit Decision
+                    </button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+        
+        <!-- Schedule Interview -->
+        {% if application.status == 'for_interview' and not application.interviews %}
+        <div class="review-card">
+            <div class="card-header">
+                <h3><i class="fas fa-calendar-plus"></i> Schedule Interview</h3>
+            </div>
+            <div class="card-body">
+                <a href="{{ url_for('coordinator_schedule_interview', application_id=application.id) }}" class="btn btn-primary">
+                    <i class="fas fa-calendar-plus"></i> Schedule Interview
+                </a>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+    
+    <!-- Back Button -->
+    <div class="page-actions">
+        <a href="{{ url_for('coordinator_applications') }}" class="btn btn-outline">
+            <i class="fas fa-arrow-left"></i> Back to Applications
+        </a>
+    </div>
+</div>
+{% endblock %}

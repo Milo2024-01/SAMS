@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+
+{% block title %}Document Verification - Registrar{% endblock %}
+{% block page_title %}Document Verification{% endblock %}
+
+{% block content %}
+<div class="review-page">
+    <!-- Application Header -->
+    <div class="application-header">
+        <div class="header-info">
+            <h2>{{ application.applicant.full_name }}</h2>
+            <span class="ref-number"><i class="fas fa-hashtag"></i> {{ application.reference_number }}</span>
+            <span class="status-badge status-{{ application.status }}">{{ application.status_label }}</span>
+        </div>
+        <div class="header-meta">
+            <span><i class="fas fa-graduation-cap"></i> {{ application.scholarship.name }}</span>
+            <span><i class="fas fa-user"></i> {{ 'New Student' if application.applicant_type == 'new' else 'Continuing Student' }}</span>
+        </div>
+    </div>
+    
+    <!-- Document Verification -->
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-clipboard-check"></i> Document Verification (Step 8)</h3>
+        </div>
+        
+        <p class="instruction">Verify the completeness and authenticity of each document:</p>
+        
+        <div class="documents-verification">
+            {% for doc in documents %}
+            <div class="document-verify-item" id="doc-{{ doc.id }}">
+                <div class="doc-info">
+                    <i class="fas fa-file-pdf fa-2x"></i>
+                    <div class="doc-details">
+                        <strong>{{ doc.document_label or doc.document_type | replace('_', ' ') | title }}</strong>
+                        <span class="filename">{{ doc.original_filename }}</span>
+                        <a href="{{ url_for('uploaded_file', filename=doc.filename) }}" target="_blank" class="view-link">
+                            <i class="fas fa-external-link-alt"></i> View Document
+                        </a>
+                    </div>
+                </div>
+                <div class="doc-verification">
+                    {% if doc.is_verified %}
+                    <span class="verified-badge">
+                        <i class="fas fa-check-circle"></i> Verified
+                        {% if doc.is_authentic %}(Authentic){% endif %}
+                    </span>
+                    {% else %}
+                    <div class="verify-controls">
+                        <label class="checkbox-label">
+                            <input type="checkbox" class="doc-authentic" data-doc-id="{{ doc.id }}">
+                            <span class="checkmark"></span>
+                            Authentic
+                        </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" class="doc-complete" data-doc-id="{{ doc.id }}">
+                            <span class="checkmark"></span>
+                            Complete
+                        </label>
+                        <button type="button" class="btn btn-sm btn-success verify-btn" data-doc-id="{{ doc.id }}">
+                            <i class="fas fa-check"></i> Verify
+                        </button>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% else %}
+            <p class="text-muted">No documents uploaded.</p>
+            {% endfor %}
+        </div>
+    </div>
+    
+    <!-- Application Summary -->
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-info-circle"></i> Application Summary</h3>
+        </div>
+        
+        <div class="summary-grid">
+            <div class="summary-item">
+                <label>School</label>
+                <span>{{ application.school_name or '-' }}</span>
+            </div>
+            <div class="summary-item">
+                <label>Course</label>
+                <span>{{ application.course or '-' }}</span>
+            </div>
+            <div class="summary-item">
+                <label>Year Level</label>
+                <span>{{ application.year_level or '-' }}</span>
+            </div>
+            <div class="summary-item">
+                <label>GPA</label>
+                <span>{{ application.gpa or '-' }}</span>
+            </div>
+            <div class="summary-item">
+                <label>Lowest Grade</label>
+                <span>{{ application.lowest_grade or '-' }}</span>
+            </div>
+            {% if application.honors_status %}
+            <div class="summary-item">
+                <label>Honors Status</label>
+                <span>{{ application.honors_status | replace('_', ' ') | title }}</span>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    
+    <!-- Endorsement Decision -->
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-stamp"></i> Endorsement Decision (Step 9)</h3>
+        </div>
+        
+        <form method="POST" action="{{ url_for('registrar_review_application', application_id=application.id) }}">
+            <div class="form-group">
+                <label for="notes">Verification Notes</label>
+                <textarea id="notes" name="notes" rows="3" placeholder="Add notes about document verification..."></textarea>
+            </div>
+            
+            <div class="endorsement-notice">
+                <i class="fas fa-info-circle"></i>
+                <p>By approving this application, you will sign the Scholarship Endorsement Form and forward it to the Interview Panel.</p>
+            </div>
+            
+            <div class="form-actions">
+                <button type="submit" name="action" value="reject" class="btn btn-danger">
+                    <i class="fas fa-times"></i> Reject (Return Documents)
+                </button>
+                <button type="submit" name="action" value="approve" class="btn btn-success">
+                    <i class="fas fa-check"></i> Approve & Sign Endorsement Form
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+document.querySelectorAll('.verify-btn').forEach(btn => {
+    btn.addEventListener('click', async function() {
+        const docId = this.dataset.docId;
+        const container = document.getElementById('doc-' + docId);
+        const isAuthentic = container.querySelector('.doc-authentic').checked;
+        const isComplete = container.querySelector('.doc-complete').checked;
+        
+        const response = await fetch(`/registrar/document/${docId}/verify`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: `is_authentic=${isAuthentic}&is_complete=${isComplete}`
+        });
+        
+        if (response.ok) {
+            container.querySelector('.doc-verification').innerHTML = `
+                <span class="verified-badge">
+                    <i class="fas fa-check-circle"></i> Verified ${isAuthentic ? '(Authentic)' : ''}
+                </span>
+            `;
+        }
+    });
+});
+</script>
+
+<style>
+.application-header {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    margin-bottom: 1.5rem;
+    box-shadow: var(--card-shadow);
+}
+.header-info {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+.ref-number {
+    background: var(--background-color);
+    padding: 4px 12px;
+    border-radius: 4px;
+    font-family: monospace;
+}
+.header-meta {
+    margin-top: 1rem;
+    display: flex;
+    gap: 2rem;
+    color: var(--text-secondary);
+}
+.instruction {
+    margin-bottom: 1.5rem;
+    color: var(--text-secondary);
+}
+.document-verify-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+    margin-bottom: 1rem;
+}
+.doc-info {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+.doc-info i {
+    color: var(--primary-color);
+}
+.doc-details {
+    display: flex;
+    flex-direction: column;
+}
+.filename {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+.view-link {
+    font-size: 0.85rem;
+    color: var(--primary-color);
+}
+.verify-controls {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+.verified-badge {
+    color: #28a745;
+    font-weight: 600;
+}
+.verified-badge i {
+    margin-right: 0.25rem;
+}
+.summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 1rem;
+}
+.summary-item label {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+.summary-item span {
+    font-weight: 600;
+}
+.endorsement-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 1rem;
+    background: #e8f4fd;
+    border-radius: 8px;
+    margin-bottom: 1.5rem;
+}
+.endorsement-notice i {
+    color: var(--primary-color);
+    margin-top: 2px;
+}
+.endorsement-notice p {
+    margin: 0;
+}
+</style>
+{% endblock %}

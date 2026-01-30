@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+
+{% block title %}Campus Director Dashboard{% endblock %}
+{% block page_title %}Campus Director Dashboard{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <!-- Stats Cards -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-icon pending">
+                <i class="fas fa-file-signature"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.pending_approval }}</span>
+                <span class="stat-label">Pending Approval</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon success">
+                <i class="fas fa-check-double"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.approved_this_term }}</span>
+                <span class="stat-label">Approved This Term</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon danger">
+                <i class="fas fa-times-circle"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.rejected }}</span>
+                <span class="stat-label">Rejected</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon info">
+                <i class="fas fa-users"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.total_scholars }}</span>
+                <span class="stat-label">Active Scholars</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Workflow Steps -->
+    <div class="workflow-info">
+        <h3><i class="fas fa-tasks"></i> Campus Director Workflow (Steps 14-16)</h3>
+        <div class="workflow-steps">
+            <div class="step">
+                <div class="step-number">14</div>
+                <div class="step-content">
+                    <strong>Review Recommendations</strong>
+                    <p>Review interview panel's recommendations and supporting documents</p>
+                </div>
+            </div>
+            <div class="step">
+                <div class="step-number">15</div>
+                <div class="step-content">
+                    <strong>Approve Coverage</strong>
+                    <p>Approve or modify the recommended scholarship coverage percentage</p>
+                </div>
+            </div>
+            <div class="step">
+                <div class="step-number">16</div>
+                <div class="step-content">
+                    <strong>Forward to Coordinator</strong>
+                    <p>Send approved applications to Scholarship Coordinator for contract preparation</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Pending Approvals -->
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-clock"></i> Pending Final Approval</h3>
+            <a href="{{ url_for('campus_director_applications') }}" class="btn btn-sm btn-outline">View All</a>
+        </div>
+        
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Applicant</th>
+                        <th>Scholarship</th>
+                        <th>Recommended</th>
+                        <th>Interview Score</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for app in pending_applications[:10] %}
+                    <tr>
+                        <td>
+                            <strong>{{ app.applicant.full_name }}</strong>
+                            <br><small class="ref-number">{{ app.reference_number }}</small>
+                        </td>
+                        <td>
+                            <span class="scholarship-badge">{{ app.scholarship.name }}</span>
+                            <br><small>{{ app.scholarship.scholarship_type | replace('_', ' ') | title }}</small>
+                        </td>
+                        <td>
+                            {% if app.recommended_coverage %}
+                            <span class="coverage-badge coverage-{{ app.recommended_coverage }}">{{ app.recommended_coverage }}%</span>
+                            {% else %}
+                            <span class="text-muted">-</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if app.interview_score %}
+                            <div class="score-display">
+                                <span class="score-value">{{ app.interview_score }}/40</span>
+                                <div class="score-bar">
+                                    <div class="score-fill" style="width: {{ (app.interview_score / 40) * 100 }}%"></div>
+                                </div>
+                            </div>
+                            {% else %}
+                            <span class="text-muted">-</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{{ url_for('campus_director_review', application_id=app.id) }}" class="btn btn-sm btn-primary">
+                                <i class="fas fa-search"></i> Review
+                            </a>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center">No pending applications</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <!-- Coverage Summary -->
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-chart-pie"></i> Coverage Distribution (This Term)</h3>
+        </div>
+        <div class="coverage-grid">
+            <div class="coverage-item">
+                <div class="coverage-percent">100%</div>
+                <div class="coverage-count">{{ coverage_stats.get('100', 0) }}</div>
+                <div class="coverage-label">Full Scholarship</div>
+            </div>
+            <div class="coverage-item">
+                <div class="coverage-percent">50%</div>
+                <div class="coverage-count">{{ coverage_stats.get('50', 0) }}</div>
+                <div class="coverage-label">Half Coverage</div>
+            </div>
+            <div class="coverage-item">
+                <div class="coverage-percent">40%</div>
+                <div class="coverage-count">{{ coverage_stats.get('40', 0) }}</div>
+                <div class="coverage-label">40% Coverage</div>
+            </div>
+            <div class="coverage-item">
+                <div class="coverage-percent">30%</div>
+                <div class="coverage-count">{{ coverage_stats.get('30', 0) }}</div>
+                <div class="coverage-label">30% Coverage</div>
+            </div>
+            <div class="coverage-item">
+                <div class="coverage-percent">20%</div>
+                <div class="coverage-count">{{ coverage_stats.get('20', 0) }}</div>
+                <div class="coverage-label">20% Coverage</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+.stat-card {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    box-shadow: var(--card-shadow);
+}
+.stat-icon {
+    width: 50px;
+    height: 50px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+}
+.stat-icon.pending { background: #fff3e0; color: #f57c00; }
+.stat-icon.success { background: #e8f5e9; color: #43a047; }
+.stat-icon.danger { background: #ffebee; color: #e53935; }
+.stat-icon.info { background: #e3f2fd; color: #1976d2; }
+.stat-number { font-size: 1.5rem; font-weight: 700; display: block; }
+.stat-label { color: var(--text-secondary); font-size: 0.9rem; }
+.workflow-info {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    margin-bottom: 1.5rem;
+    box-shadow: var(--card-shadow);
+}
+.workflow-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 1rem;
+    margin-top: 1rem;
+}
+.step {
+    display: flex;
+    gap: 1rem;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+}
+.step-number {
+    width: 32px;
+    height: 32px;
+    background: var(--primary-color);
+    color: white;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+.step-content p { margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--text-secondary); }
+.ref-number { font-family: monospace; }
+.scholarship-badge {
+    background: var(--primary-light);
+    color: var(--primary-color);
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.85rem;
+}
+.coverage-badge {
+    padding: 4px 12px;
+    border-radius: 6px;
+    font-weight: 600;
+}
+.coverage-badge.coverage-100 { background: #e8f5e9; color: #2e7d32; }
+.coverage-badge.coverage-50 { background: #e3f2fd; color: #1565c0; }
+.coverage-badge.coverage-40 { background: #fff3e0; color: #ef6c00; }
+.coverage-badge.coverage-30 { background: #fce4ec; color: #c2185b; }
+.coverage-badge.coverage-20 { background: #f3e5f5; color: #7b1fa2; }
+.score-display { display: flex; flex-direction: column; gap: 0.25rem; }
+.score-value { font-weight: 600; font-size: 0.9rem; }
+.score-bar {
+    width: 80px;
+    height: 6px;
+    background: #e0e0e0;
+    border-radius: 3px;
+    overflow: hidden;
+}
+.score-fill {
+    height: 100%;
+    background: var(--primary-color);
+    border-radius: 3px;
+}
+.coverage-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 1rem;
+}
+.coverage-item {
+    text-align: center;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+}
+.coverage-percent {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--primary-color);
+}
+.coverage-count {
+    font-size: 2rem;
+    font-weight: 700;
+}
+.coverage-label {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+</style>
+{% endblock %}

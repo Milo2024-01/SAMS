@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+
+{% block title %}Upload Documents{% endblock %}
+{% block page_title %}Upload Documents{% endblock %}
+
+{% block content %}
+<div class="upload-page">
+    <!-- Progress Steps -->
+    <div class="progress-steps">
+        <div class="step completed">
+            <div class="step-icon"><i class="fas fa-check"></i></div>
+            <span>Application Form</span>
+        </div>
+        <div class="step active">
+            <div class="step-icon">2</div>
+            <span>Upload Documents</span>
+        </div>
+        <div class="step">
+            <div class="step-icon">3</div>
+            <span>Review & Submit</span>
+        </div>
+    </div>
+    
+    <!-- Application Summary -->
+    <div class="application-summary-bar">
+        <span><strong>Application:</strong> {{ application.scholarship.name }}</span>
+        <span><strong>Status:</strong> <span class="status-badge status-{{ application.status }}">{{ application.status|title }}</span></span>
+    </div>
+    
+    <div class="upload-container">
+        <!-- Upload Form -->
+        <div class="form-card">
+            <div class="card-header">
+                <h3><i class="fas fa-cloud-upload-alt"></i> Upload Document</h3>
+            </div>
+            <form method="POST" action="{{ url_for('student_upload_documents', application_id=application.id) }}" enctype="multipart/form-data" class="upload-form">
+                <div class="form-group">
+                    <label for="document_type">Document Type *</label>
+                    <select id="document_type" name="document_type" required>
+                        <option value="">Select document type</option>
+                        <option value="id">Valid ID (School ID, Government ID)</option>
+                        <option value="grades">Grade Report / Transcript</option>
+                        <option value="income_cert">Certificate of Income / ITR</option>
+                        <option value="enrollment">Certificate of Enrollment</option>
+                        <option value="good_moral">Certificate of Good Moral</option>
+                        <option value="other">Other Supporting Document</option>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label for="document">Select File *</label>
+                    <div class="file-upload-area" id="fileUploadArea">
+                        <input type="file" id="document" name="document" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" required>
+                        <div class="upload-placeholder">
+                            <i class="fas fa-cloud-upload-alt"></i>
+                            <p>Drag & drop file here or <span>browse</span></p>
+                            <span class="file-types">PDF, JPG, PNG, DOC, DOCX (Max 16MB)</span>
+                        </div>
+                        <div class="file-preview" id="filePreview" style="display: none;">
+                            <i class="fas fa-file"></i>
+                            <span class="file-name"></span>
+                            <button type="button" class="remove-file" onclick="removeFile()">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="ocr-notice">
+                    <i class="fas fa-magic"></i>
+                    <p><strong>OCR Technology:</strong> Your document will be automatically scanned and relevant information will be extracted to pre-fill form fields.</p>
+                </div>
+                
+                <button type="submit" class="btn btn-primary btn-block">
+                    <i class="fas fa-upload"></i> Upload Document
+                </button>
+            </form>
+        </div>
+        
+        <!-- Uploaded Documents -->
+        <div class="form-card">
+            <div class="card-header">
+                <h3><i class="fas fa-folder-open"></i> Uploaded Documents</h3>
+            </div>
+            <div class="documents-list">
+                {% if documents %}
+                    {% for doc in documents %}
+                    <div class="document-item">
+                        <div class="doc-icon">
+                            {% if doc.mime_type and 'pdf' in doc.mime_type %}
+                            <i class="fas fa-file-pdf"></i>
+                            {% elif doc.mime_type and 'image' in doc.mime_type %}
+                            <i class="fas fa-file-image"></i>
+                            {% else %}
+                            <i class="fas fa-file-alt"></i>
+                            {% endif %}
+                        </div>
+                        <div class="doc-info">
+                            <h4>{{ doc.document_type|replace('_', ' ')|title }}</h4>
+                            <p>{{ doc.original_filename }}</p>
+                            <span class="doc-meta">Uploaded: {{ doc.uploaded_at.strftime('%B %d, %Y') }}</span>
+                        </div>
+                        <div class="doc-status">
+                            {% if doc.is_verified %}
+                            <span class="status-badge status-approved"><i class="fas fa-check"></i> Verified</span>
+                            {% elif doc.ocr_processed %}
+                            <span class="status-badge status-submitted"><i class="fas fa-magic"></i> OCR Processed</span>
+                            {% else %}
+                            <span class="status-badge status-draft"><i class="fas fa-clock"></i> Pending</span>
+                            {% endif %}
+                        </div>
+                        <div class="doc-actions">
+                            <a href="{{ url_for('uploaded_file', filename=doc.filename) }}" target="_blank" class="btn btn-sm btn-outline">
+                                <i class="fas fa-eye"></i>
+                            </a>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                <div class="empty-state">
+                    <i class="fas fa-file-upload"></i>
+                    <p>No documents uploaded yet</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    
+    <!-- Action Buttons -->
+    <div class="page-actions">
+        <a href="{{ url_for('student_apply', scholarship_id=application.scholarship_id) }}" class="btn btn-outline">
+            <i class="fas fa-arrow-left"></i> Back to Form
+        </a>
+        {% if documents|length > 0 %}
+        <a href="{{ url_for('student_review_ocr', application_id=application.id) }}" class="btn btn-primary">
+            Review OCR Data <i class="fas fa-arrow-right"></i>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+// File upload preview
+const fileInput = document.getElementById('document');
+const fileUploadArea = document.getElementById('fileUploadArea');
+const filePreview = document.getElementById('filePreview');
+
+fileInput.addEventListener('change', function(e) {
+    if (this.files && this.files[0]) {
+        const file = this.files[0];
+        filePreview.querySelector('.file-name').textContent = file.name;
+        filePreview.style.display = 'flex';
+        fileUploadArea.querySelector('.upload-placeholder').style.display = 'none';
+    }
+});
+
+function removeFile() {
+    fileInput.value = '';
+    filePreview.style.display = 'none';
+    fileUploadArea.querySelector('.upload-placeholder').style.display = 'flex';
+}
+
+// Drag and drop
+fileUploadArea.addEventListener('dragover', function(e) {
+    e.preventDefault();
+    this.classList.add('dragover');
+});
+
+fileUploadArea.addEventListener('dragleave', function(e) {
+    e.preventDefault();
+    this.classList.remove('dragover');
+});
+
+fileUploadArea.addEventListener('drop', function(e) {
+    e.preventDefault();
+    this.classList.remove('dragover');
+    
+    if (e.dataTransfer.files.length) {
+        fileInput.files = e.dataTransfer.files;
+        const event = new Event('change');
+        fileInput.dispatchEvent(event);
+    }
+});
+</script>
+{% endblock %}

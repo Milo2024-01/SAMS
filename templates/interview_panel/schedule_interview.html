@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block title %}Schedule Interview{% endblock %}
+{% block page_title %}Schedule Interview{% endblock %}
+
+{% block content %}
+<div class="schedule-page">
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-calendar-plus"></i> Schedule Interview for {{ application.applicant.full_name }}</h3>
+        </div>
+        
+        <div class="applicant-summary">
+            <div class="summary-item">
+                <label>Reference #</label>
+                <span>{{ application.reference_number }}</span>
+            </div>
+            <div class="summary-item">
+                <label>Scholarship</label>
+                <span>{{ application.scholarship.name }}</span>
+            </div>
+            <div class="summary-item">
+                <label>Type</label>
+                <span>{{ application.scholarship.scholarship_type | replace('_', ' ') | title }}</span>
+            </div>
+            <div class="summary-item">
+                <label>GPA</label>
+                <span>{{ application.gpa or '-' }}</span>
+            </div>
+        </div>
+        
+        <form method="POST" action="{{ url_for('interview_panel_schedule', application_id=application.id) }}">
+            <div class="form-group">
+                <label for="interview_date">Interview Date</label>
+                <input type="date" id="interview_date" name="interview_date" required 
+                       min="{{ today.strftime('%Y-%m-%d') }}">
+            </div>
+            
+            <div class="form-group">
+                <label for="interview_time">Interview Time</label>
+                <input type="time" id="interview_time" name="interview_time" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="interview_location">Location / Meeting Link</label>
+                <input type="text" id="interview_location" name="interview_location" 
+                       placeholder="e.g., Room 201 or Zoom link">
+            </div>
+            
+            <div class="form-group">
+                <label for="interview_notes">Notes for Applicant</label>
+                <textarea id="interview_notes" name="interview_notes" rows="3" 
+                          placeholder="Any special instructions or documents to bring..."></textarea>
+            </div>
+            
+            <div class="form-actions">
+                <a href="{{ url_for('interview_panel_applications') }}" class="btn btn-secondary">
+                    <i class="fas fa-arrow-left"></i> Cancel
+                </a>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-calendar-check"></i> Schedule Interview
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<style>
+.schedule-page {
+    max-width: 600px;
+    margin: 0 auto;
+}
+.applicant-summary {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+    margin-bottom: 1.5rem;
+}
+.summary-item label {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+.summary-item span {
+    font-weight: 600;
+}
+</style>
+{% endblock %}

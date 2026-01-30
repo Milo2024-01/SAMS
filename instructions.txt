@@ -1,0 +1,36 @@
+admin: admin@sams.edu.ph
+password: admin123
+
+Coordinator: jmateo@informatics.edu.ph
+password: Info123456
+
+Quick Start Commands Summary
+# Navigate to project folder
+cd path/to/SAMS
+
+# Create virtual environment (first time only)
+python -m venv .venv
+
+# Activate virtual environment (every time)
+.venv/Scripts/Activate.ps1
+
+# Install dependencies (first time only)
+pip install -r requirements.txt
+
+# Run the application
+python app.py
+
+To stop the server, press `Ctrl + C` in the terminal
+
+
+=============================================================
+Features
+
+- **Student Portal**: Apply for scholarships, upload documents, track application status
+- **Coordinator Dashboard**: Review applications, schedule interviews, manage scholar compliance
+- **Admin Panel**: Manage users, scholarships, view reports and activity logs
+- **Document Management**: Upload and manage required documents with OCR simulation
+- **Interview Scheduling**: Schedule and manage scholarship interviews
+- **Compliance Tracking**: Monitor scholar compliance and requirements
+- **Notification System**: Real-time notifications for users
+- **Activity Logging**: Track all system activities

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}Applications{% endblock %}
+{% block page_title %}Applications{% endblock %}
+
+{% block content %}
+<div class="applications-page">
+    <!-- Filters -->
+    <div class="filters-bar">
+        <div class="filter-group">
+            <label>Filter by Status:</label>
+            <div class="filter-buttons">
+                <a href="{{ url_for('coordinator_applications', status='all') }}" 
+                   class="filter-btn {% if status_filter == 'all' %}active{% endif %}">All</a>
+                <a href="{{ url_for('coordinator_applications', status='submitted') }}" 
+                   class="filter-btn {% if status_filter == 'submitted' %}active{% endif %}">Submitted</a>
+                <a href="{{ url_for('coordinator_applications', status='under_review') }}" 
+                   class="filter-btn {% if status_filter == 'under_review' %}active{% endif %}">Under Review</a>
+                <a href="{{ url_for('coordinator_applications', status='for_interview') }}" 
+                   class="filter-btn {% if status_filter == 'for_interview' %}active{% endif %}">For Interview</a>
+                <a href="{{ url_for('coordinator_applications', status='approved') }}" 
+                   class="filter-btn {% if status_filter == 'approved' %}active{% endif %}">Approved</a>
+                <a href="{{ url_for('coordinator_applications', status='rejected') }}" 
+                   class="filter-btn {% if status_filter == 'rejected' %}active{% endif %}">Rejected</a>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Applications Table -->
+    {% if applications %}
+    <div class="table-container">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Applicant</th>
+                    <th>Scholarship</th>
+                    <th>School</th>
+                    <th>GPA</th>
+                    <th>Submitted</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for app in applications %}
+                <tr>
+                    <td>
+                        <div class="user-cell">
+                            <div class="avatar-sm">{{ app.applicant.first_name[0] }}{{ app.applicant.last_name[0] }}</div>
+                            <div>
+                                <strong>{{ app.applicant.full_name }}</strong>
+                                <small>{{ app.applicant.email }}</small>
+                            </div>
+                        </div>
+                    </td>
+                    <td>{{ app.scholarship.name }}</td>
+                    <td>{{ app.school_name or 'N/A' }}</td>
+                    <td>
+                        <span class="gpa-badge {% if app.gpa and app.gpa <= app.scholarship.min_gpa %}good{% else %}warning{% endif %}">
+                            {{ app.gpa or 'N/A' }}
+                        </span>
+                    </td>
+                    <td>{{ app.submitted_at.strftime('%b %d, %Y') if app.submitted_at else 'N/A' }}</td>
+                    <td><span class="status-badge status-{{ app.status }}">{{ app.status|replace('_', ' ')|title }}</span></td>
+                    <td>
+                        <div class="action-buttons">
+                            <a href="{{ url_for('coordinator_review_application', application_id=app.id) }}" class="btn btn-sm btn-primary">
+                                <i class="fas fa-eye"></i>
+                            </a>
+                            {% if app.status == 'for_interview' %}
+                            <a href="{{ url_for('coordinator_schedule_interview', application_id=app.id) }}" class="btn btn-sm btn-outline">
+                                <i class="fas fa-calendar-plus"></i>
+                            </a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <i class="fas fa-inbox"></i>
+        <h3>No Applications Found</h3>
+        <p>There are no applications matching your filter criteria.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

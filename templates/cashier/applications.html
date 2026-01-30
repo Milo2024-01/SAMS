@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+
+{% block title %}Applications - Cashier{% endblock %}
+{% block page_title %}Scholar Fee Assessments{% endblock %}
+
+{% block content %}
+<div class="applications-page">
+    <!-- Filter Tabs -->
+    <div class="filter-tabs">
+        <a href="?status=all" class="tab {{ 'active' if request.args.get('status', 'all') == 'all' }}">
+            All
+        </a>
+        <a href="?status=pending" class="tab {{ 'active' if request.args.get('status') == 'pending' }}">
+            Pending Assessment
+        </a>
+        <a href="?status=processed" class="tab {{ 'active' if request.args.get('status') == 'processed' }}">
+            Processed
+        </a>
+    </div>
+    
+    <!-- Applications Table -->
+    <div class="table-container">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Ref #</th>
+                    <th>Scholar</th>
+                    <th>Scholarship</th>
+                    <th>Coverage</th>
+                    <th>Tuition</th>
+                    <th>Discount</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for app in applications %}
+                <tr>
+                    <td class="ref-number">{{ app.reference_number }}</td>
+                    <td>
+                        <strong>{{ app.applicant.full_name }}</strong>
+                        <br><small>{{ app.course or '-' }}</small>
+                    </td>
+                    <td>
+                        <span class="scholarship-badge">{{ app.scholarship.name }}</span>
+                    </td>
+                    <td>
+                        <span class="coverage-badge coverage-{{ app.approved_coverage or app.recommended_coverage }}">
+                            {{ app.approved_coverage or app.recommended_coverage }}%
+                        </span>
+                    </td>
+                    <td>
+                        {% set tuition = app.scholarship.tuition_fee or 25000 %}
+                        ₱{{ "{:,.2f}".format(tuition) }}
+                    </td>
+                    <td class="discount-amount">
+                        {% set coverage = app.approved_coverage or app.recommended_coverage or 0 %}
+                        {% set tuition = app.scholarship.tuition_fee or 25000 %}
+                        {% if app.discount_amount %}
+                        -₱{{ "{:,.2f}".format(app.discount_amount) }}
+                        {% else %}
+                        -₱{{ "{:,.2f}".format(tuition * coverage / 100) }}
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if app.cashier_processed_at %}
+                        <span class="status-badge status-approved">Processed</span>
+                        {% else %}
+                        <span class="status-badge status-pending">Pending</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if app.cashier_processed_at %}
+                        <a href="{{ url_for('cashier_fee_assessment', application_id=app.id) }}" class="btn btn-sm btn-secondary">
+                            <i class="fas fa-eye"></i> View
+                        </a>
+                        {% else %}
+                        <a href="{{ url_for('cashier_fee_assessment', application_id=app.id) }}" class="btn btn-sm btn-primary">
+                            <i class="fas fa-calculator"></i> Process
+                        </a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="text-center">No applications found</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<style>
+.filter-tabs {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+    background: white;
+    padding: 0.5rem;
+    border-radius: 8px;
+    box-shadow: var(--card-shadow);
+}
+.tab {
+    padding: 0.75rem 1.5rem;
+    border-radius: 6px;
+    text-decoration: none;
+    color: var(--text-secondary);
+    transition: all 0.2s;
+}
+.tab:hover, .tab.active {
+    background: var(--primary-color);
+    color: white;
+}
+.ref-number {
+    font-family: monospace;
+    font-size: 0.9rem;
+}
+.scholarship-badge {
+    background: var(--primary-light);
+    color: var(--primary-color);
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.85rem;
+}
+.coverage-badge {
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-weight: 600;
+}
+.coverage-badge.coverage-100 { background: #e8f5e9; color: #2e7d32; }
+.coverage-badge.coverage-50 { background: #e3f2fd; color: #1565c0; }
+.coverage-badge.coverage-40 { background: #fff3e0; color: #ef6c00; }
+.coverage-badge.coverage-30 { background: #fce4ec; color: #c2185b; }
+.coverage-badge.coverage-20 { background: #f3e5f5; color: #7b1fa2; }
+.discount-amount {
+    color: #2e7d32;
+    font-weight: 600;
+}
+</style>
+{% endblock %}

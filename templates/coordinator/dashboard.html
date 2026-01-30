@@ -1,0 +1,347 @@
+{% extends "base.html" %}
+
+{% block title %}Coordinator Dashboard{% endblock %}
+{% block page_title %}Scholarship Coordinator Dashboard{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <!-- Stats Cards -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-icon pending">
+                <i class="fas fa-file-contract"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ pending_contracts }}</span>
+                <span class="stat-label">Contracts to Prepare</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon info">
+                <i class="fas fa-chalkboard-teacher"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ pending_orientation }}</span>
+                <span class="stat-label">Pending Orientation</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon success">
+                <i class="fas fa-user-graduate"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ active_scholars }}</span>
+                <span class="stat-label">Active Scholars</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon warning">
+                <i class="fas fa-exclamation-triangle"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ compliance_issues }}</span>
+                <span class="stat-label">Compliance Issues</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Workflow Steps -->
+    <div class="workflow-info">
+        <h3><i class="fas fa-tasks"></i> Coordinator Workflow (Steps 17-19, 24-28)</h3>
+        <div class="workflow-steps">
+            <div class="step">
+                <div class="step-number">17</div>
+                <div class="step-content">
+                    <strong>Prepare Contract</strong>
+                    <p>Generate scholarship contracts for approved applicants</p>
+                </div>
+            </div>
+            <div class="step">
+                <div class="step-number">18</div>
+                <div class="step-content">
+                    <strong>Conduct Orientation</strong>
+                    <p>Brief scholars on duties and responsibilities</p>
+                </div>
+            </div>
+            <div class="step">
+                <div class="step-number">19</div>
+                <div class="step-content">
+                    <strong>Contract Signing</strong>
+                    <p>Facilitate signing of scholarship agreements</p>
+                </div>
+            </div>
+            <div class="step">
+                <div class="step-number">24-28</div>
+                <div class="step-content">
+                    <strong>Monitor Compliance</strong>
+                    <p>Track SA hours, grades, and term-by-term renewal</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="dashboard-grid">
+        <!-- Pending Contracts -->
+        <div class="dashboard-card">
+            <div class="card-header">
+                <h3><i class="fas fa-file-contract"></i> Pending Contracts</h3>
+                <a href="{{ url_for('coordinator_contracts') }}" class="btn btn-sm btn-outline">View All</a>
+            </div>
+            <div class="card-body">
+                {% if pending_contract_apps %}
+                <div class="contract-list">
+                    {% for app in pending_contract_apps[:5] %}
+                    <div class="contract-item">
+                        <div class="contract-info">
+                            <strong>{{ app.applicant.full_name }}</strong>
+                            <span>{{ app.scholarship.name }} - {{ app.approved_coverage }}%</span>
+                        </div>
+                        <a href="{{ url_for('coordinator_prepare_contract', application_id=app.id) }}" class="btn btn-sm btn-primary">
+                            <i class="fas fa-file-signature"></i> Prepare
+                        </a>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="empty-state small">
+                    <i class="fas fa-file-contract"></i>
+                    <p>No pending contracts</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        
+        <!-- Upcoming Orientation -->
+        <div class="dashboard-card">
+            <div class="card-header">
+                <h3><i class="fas fa-chalkboard-teacher"></i> Orientation Schedule</h3>
+                <a href="{{ url_for('coordinator_orientation') }}" class="btn btn-sm btn-outline">Manage</a>
+            </div>
+            <div class="card-body">
+                {% if orientation_schedule %}
+                <div class="orientation-info">
+                    <div class="next-session">
+                        <i class="fas fa-calendar-alt"></i>
+                        <div>
+                            <strong>{{ orientation_schedule.date.strftime('%B %d, %Y') if orientation_schedule.date else 'No scheduled orientation' }}</strong>
+                            <span>{{ orientation_schedule.scholars_count }} scholars scheduled</span>
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <div class="empty-state small">
+                    <i class="fas fa-calendar-plus"></i>
+                    <p>No orientation scheduled</p>
+                    <a href="{{ url_for('coordinator_orientation') }}" class="btn btn-sm btn-primary">Schedule Now</a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        
+        <!-- Active Scholars -->
+        <div class="dashboard-card wide">
+            <div class="card-header">
+                <h3><i class="fas fa-user-graduate"></i> Active Scholars - Compliance Status</h3>
+                <a href="{{ url_for('coordinator_scholars') }}" class="btn btn-sm btn-outline">View All</a>
+            </div>
+            <div class="card-body">
+                {% if active_scholar_apps %}
+                <div class="table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Scholar</th>
+                                <th>Scholarship</th>
+                                <th>Coverage</th>
+                                <th>SA Hours</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for app in active_scholar_apps[:5] %}
+                            <tr>
+                                <td>
+                                    <div class="user-cell">
+                                        <div class="avatar-sm">{{ app.applicant.first_name[0] }}{{ app.applicant.last_name[0] }}</div>
+                                        <div>
+                                            <strong>{{ app.applicant.full_name }}</strong>
+                                            <small>{{ app.course or '-' }}</small>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>{{ app.scholarship.name }}</td>
+                                <td>
+                                    <span class="coverage-badge">{{ app.approved_coverage }}%</span>
+                                </td>
+                                <td>
+                                    {% set required = app.scholarship.student_assistance_hours or 50 %}
+                                    {% set completed = app.sa_hours_completed or 0 %}
+                                    <div class="hours-progress">
+                                        <span>{{ completed }}/{{ required }}</span>
+                                        <div class="progress-bar">
+                                            <div class="progress-fill" style="width: {{ (completed / required * 100) | min(100) }}%"></div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    {% if app.status == 'enrolled' %}
+                                    <span class="status-badge status-approved">Active</span>
+                                    {% elif app.status == 'on_probation' %}
+                                    <span class="status-badge status-pending">Probation</span>
+                                    {% else %}
+                                    <span class="status-badge status-{{ app.status }}">{{ app.status_label }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <a href="{{ url_for('coordinator_scholar_compliance', application_id=app.id) }}" class="btn btn-sm btn-primary">
+                                        <i class="fas fa-clipboard-check"></i> Review
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="empty-state">
+                    <i class="fas fa-users"></i>
+                    <p>No active scholars</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+.stat-card {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    box-shadow: var(--card-shadow);
+}
+.stat-icon {
+    width: 50px;
+    height: 50px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+}
+.stat-icon.pending { background: #fff3e0; color: #f57c00; }
+.stat-icon.success { background: #e8f5e9; color: #43a047; }
+.stat-icon.info { background: #e3f2fd; color: #1976d2; }
+.stat-icon.warning { background: #ffebee; color: #e53935; }
+.stat-number { font-size: 1.5rem; font-weight: 700; display: block; }
+.stat-label { color: var(--text-secondary); font-size: 0.9rem; }
+.workflow-info {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    margin-bottom: 1.5rem;
+    box-shadow: var(--card-shadow);
+}
+.workflow-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-top: 1rem;
+}
+.step {
+    display: flex;
+    gap: 1rem;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+}
+.step-number {
+    min-width: 32px;
+    height: 32px;
+    background: var(--primary-color);
+    color: white;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+.step-content p { margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--text-secondary); }
+.dashboard-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1.5rem;
+}
+.dashboard-card.wide {
+    grid-column: 1 / -1;
+}
+.contract-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.contract-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem;
+    background: var(--background-color);
+    border-radius: 8px;
+}
+.contract-info {
+    display: flex;
+    flex-direction: column;
+}
+.contract-info span { font-size: 0.85rem; color: var(--text-secondary); }
+.next-session {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+}
+.next-session i { font-size: 1.5rem; color: var(--primary-color); }
+.next-session div { display: flex; flex-direction: column; }
+.next-session span { font-size: 0.85rem; color: var(--text-secondary); }
+.coverage-badge {
+    background: var(--primary-light);
+    color: var(--primary-color);
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+}
+.hours-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+.hours-progress span { font-size: 0.85rem; font-weight: 600; }
+.progress-bar {
+    width: 80px;
+    height: 6px;
+    background: #e0e0e0;
+    border-radius: 3px;
+    overflow: hidden;
+}
+.progress-fill {
+    height: 100%;
+    background: var(--primary-color);
+    border-radius: 3px;
+}
+@media (max-width: 1024px) {
+    .dashboard-grid { grid-template-columns: 1fr; }
+}
+</style>
+{% endblock %}

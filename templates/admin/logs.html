@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}Activity Logs{% endblock %}
+{% block page_title %}Activity Logs{% endblock %}
+
+{% block content %}
+<div class="logs-page">
+    <div class="table-container">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Timestamp</th>
+                    <th>User</th>
+                    <th>Action</th>
+                    <th>Entity</th>
+                    <th>IP Address</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs.items %}
+                <tr>
+                    <td>{{ log.created_at.strftime('%b %d, %Y %I:%M %p') }}</td>
+                    <td>
+                        {% if log.user %}
+                        <div class="user-cell">
+                            <div class="avatar-sm">{{ log.user.first_name[0] }}{{ log.user.last_name[0] }}</div>
+                            <span>{{ log.user.full_name }}</span>
+                        </div>
+                        {% else %}
+                        <span class="text-muted">System</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="action-badge">{{ log.action|replace('_', ' ')|title }}</span>
+                    </td>
+                    <td>
+                        {% if log.entity_type %}
+                        {{ log.entity_type|title }} #{{ log.entity_id }}
+                        {% else %}
+                        -
+                        {% endif %}
+                    </td>
+                    <td><code>{{ log.ip_address or 'N/A' }}</code></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    
+    <!-- Pagination -->
+    {% if logs.pages > 1 %}
+    <div class="pagination">
+        {% if logs.has_prev %}
+        <a href="{{ url_for('admin_logs', page=logs.prev_num) }}" class="page-btn">
+            <i class="fas fa-chevron-left"></i>
+        </a>
+        {% endif %}
+        
+        {% for page_num in logs.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+            {% if page_num %}
+                {% if page_num == logs.page %}
+                <span class="page-btn active">{{ page_num }}</span>
+                {% else %}
+                <a href="{{ url_for('admin_logs', page=page_num) }}" class="page-btn">{{ page_num }}</a>
+                {% endif %}
+            {% else %}
+                <span class="page-dots">...</span>
+            {% endif %}
+        {% endfor %}
+        
+        {% if logs.has_next %}
+        <a href="{{ url_for('admin_logs', page=logs.next_num) }}" class="page-btn">
+            <i class="fas fa-chevron-right"></i>
+        </a>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

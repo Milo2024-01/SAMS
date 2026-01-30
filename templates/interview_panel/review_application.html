@@ -1,0 +1,405 @@
+{% extends "base.html" %}
+
+{% block title %}Interview Review - {{ application.applicant.full_name }}{% endblock %}
+{% block page_title %}Interview Review{% endblock %}
+
+{% block content %}
+<div class="review-page">
+    <!-- Application Header -->
+    <div class="application-header">
+        <div class="header-info">
+            <h2>{{ application.applicant.full_name }}</h2>
+            <span class="ref-number"><i class="fas fa-hashtag"></i> {{ application.reference_number }}</span>
+            <span class="status-badge status-{{ application.status }}">{{ application.status_label }}</span>
+        </div>
+        <div class="header-meta">
+            <span><i class="fas fa-graduation-cap"></i> {{ application.scholarship.name }}</span>
+            <span><i class="fas fa-percentage"></i> Requested: {{ application.requested_coverage or 'TBD' }}%</span>
+            {% if application.interview_datetime %}
+            <span><i class="fas fa-calendar"></i> Interview: {{ application.interview_datetime.strftime('%b %d, %Y %I:%M %p') }}</span>
+            {% endif %}
+        </div>
+    </div>
+    
+    <!-- Two Column Layout -->
+    <div class="review-grid">
+        <!-- Left Column - Application Info -->
+        <div class="info-column">
+            <!-- Applicant Details -->
+            <div class="form-card">
+                <div class="card-header">
+                    <h3><i class="fas fa-user"></i> Applicant Profile</h3>
+                </div>
+                <div class="info-grid">
+                    <div class="info-item">
+                        <label>Email</label>
+                        <span>{{ application.applicant.email }}</span>
+                    </div>
+                    <div class="info-item">
+                        <label>Type</label>
+                        <span>{{ 'New Student' if application.applicant_type == 'new' else 'Continuing Student' }}</span>
+                    </div>
+                    <div class="info-item">
+                        <label>Course</label>
+                        <span>{{ application.course or '-' }}</span>
+                    </div>
+                    <div class="info-item">
+                        <label>Year Level</label>
+                        <span>{{ application.year_level or '-' }}</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Academic Information -->
+            <div class="form-card">
+                <div class="card-header">
+                    <h3><i class="fas fa-graduation-cap"></i> Academic Standing</h3>
+                </div>
+                <div class="info-grid">
+                    <div class="info-item">
+                        <label>GPA</label>
+                        <span class="highlight">{{ application.gpa or '-' }}</span>
+                    </div>
+                    <div class="info-item">
+                        <label>Lowest Grade</label>
+                        <span class="{% if application.lowest_grade and application.lowest_grade|float < 75 %}text-danger{% endif %}">
+                            {{ application.lowest_grade or '-' }}
+                        </span>
+                    </div>
+                    {% if application.honors_status %}
+                    <div class="info-item">
+                        <label>Honors Status</label>
+                        <span class="honors-badge">{{ application.honors_status | replace('_', ' ') | title }}</span>
+                    </div>
+                    {% endif %}
+                    <div class="info-item">
+                        <label>School</label>
+                        <span>{{ application.school_name or '-' }}</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Financial Information -->
+            {% if application.monthly_income %}
+            <div class="form-card">
+                <div class="card-header">
+                    <h3><i class="fas fa-money-bill-wave"></i> Financial Information</h3>
+                </div>
+                <div class="info-grid">
+                    <div class="info-item">
+                        <label>Monthly Family Income</label>
+                        <span>₱{{ "{:,.2f}".format(application.monthly_income) }}</span>
+                    </div>
+                    <div class="info-item">
+                        <label>Scholarship Type</label>
+                        <span>{{ application.scholarship.scholarship_type | replace('_', ' ') | title }}</span>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+            
+            <!-- Supporting Documents -->
+            <div class="form-card">
+                <div class="card-header">
+                    <h3><i class="fas fa-file-alt"></i> Supporting Documents</h3>
+                </div>
+                <div class="documents-list">
+                    {% for doc in documents %}
+                    <a href="{{ url_for('uploaded_file', filename=doc.filename) }}" target="_blank" class="doc-link">
+                        <i class="fas fa-file-pdf"></i>
+                        <span>{{ doc.document_label or doc.document_type | replace('_', ' ') | title }}</span>
+                        {% if doc.is_verified %}
+                        <i class="fas fa-check-circle text-success"></i>
+                        {% endif %}
+                    </a>
+                    {% else %}
+                    <p class="text-muted">No documents uploaded</p>
+                    {% endfor %}
+                </div>
+            </div>
+            
+            <!-- Endorsement History -->
+            <div class="form-card">
+                <div class="card-header">
+                    <h3><i class="fas fa-history"></i> Endorsement History</h3>
+                </div>
+                <div class="history-list">
+                    {% if application.admissions_reviewer %}
+                    <div class="history-item">
+                        <i class="fas fa-check-circle text-success"></i>
+                        <div>
+                            <strong>Admissions Review</strong>
+                            <span>{{ application.admissions_reviewer.full_name }}</span>
+                            <small>{{ application.admissions_reviewed_at.strftime('%b %d, %Y') if application.admissions_reviewed_at else '' }}</small>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% if application.registrar_reviewer %}
+                    <div class="history-item">
+                        <i class="fas fa-check-circle text-success"></i>
+                        <div>
+                            <strong>Registrar Verification</strong>
+                            <span>{{ application.registrar_reviewer.full_name }}</span>
+                            <small>{{ application.registrar_verified_at.strftime('%b %d, %Y') if application.registrar_verified_at else '' }}</small>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <!-- Right Column - Interview Form -->
+        <div class="form-column">
+            <div class="form-card sticky-form">
+                <div class="card-header">
+                    <h3><i class="fas fa-clipboard-list"></i> Interview Assessment (Steps 10-12)</h3>
+                </div>
+                
+                <form method="POST" action="{{ url_for('interview_panel_review', application_id=application.id) }}">
+                    <!-- Interview Scoring -->
+                    <div class="scoring-section">
+                        <h4>Assessment Scores (1-10)</h4>
+                        
+                        <div class="score-item">
+                            <label for="academic_score">Academic Standing</label>
+                            <div class="score-input">
+                                <input type="range" id="academic_score" name="academic_score" min="1" max="10" value="5" oninput="this.nextElementSibling.value = this.value">
+                                <output>5</output>
+                            </div>
+                        </div>
+                        
+                        <div class="score-item">
+                            <label for="financial_score">Financial Need</label>
+                            <div class="score-input">
+                                <input type="range" id="financial_score" name="financial_score" min="1" max="10" value="5" oninput="this.nextElementSibling.value = this.value">
+                                <output>5</output>
+                            </div>
+                        </div>
+                        
+                        <div class="score-item">
+                            <label for="motivation_score">Motivation & Goals</label>
+                            <div class="score-input">
+                                <input type="range" id="motivation_score" name="motivation_score" min="1" max="10" value="5" oninput="this.nextElementSibling.value = this.value">
+                                <output>5</output>
+                            </div>
+                        </div>
+                        
+                        <div class="score-item">
+                            <label for="character_score">Character & Commitment</label>
+                            <div class="score-input">
+                                <input type="range" id="character_score" name="character_score" min="1" max="10" value="5" oninput="this.nextElementSibling.value = this.value">
+                                <output>5</output>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Coverage Recommendation -->
+                    <div class="form-group">
+                        <label for="recommended_coverage">Recommended Coverage</label>
+                        <select id="recommended_coverage" name="recommended_coverage" required>
+                            <option value="">Select coverage percentage</option>
+                            {% for level in application.scholarship.coverage_levels.split(',') if application.scholarship.coverage_levels %}
+                            <option value="{{ level.strip() }}">{{ level.strip() }}%</option>
+                            {% else %}
+                            <option value="20">20%</option>
+                            <option value="30">30%</option>
+                            <option value="40">40%</option>
+                            <option value="50">50%</option>
+                            <option value="100">100%</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    
+                    <!-- Interview Notes -->
+                    <div class="form-group">
+                        <label for="interview_notes">Interview Notes</label>
+                        <textarea id="interview_notes" name="interview_notes" rows="4" 
+                                  placeholder="Document key points from the interview...">{{ application.interview_notes or '' }}</textarea>
+                    </div>
+                    
+                    <!-- Recommendation Letter -->
+                    <div class="form-group">
+                        <label for="recommendation_letter">Recommendation Letter</label>
+                        <textarea id="recommendation_letter" name="recommendation_letter" rows="6" 
+                                  placeholder="Write your recommendation letter for this applicant..."></textarea>
+                    </div>
+                    
+                    <!-- Action Buttons -->
+                    <div class="recommendation-actions">
+                        <div class="recommendation-notice">
+                            <i class="fas fa-info-circle"></i>
+                            <p>Your recommendation will be forwarded to the Campus Director for final approval.</p>
+                        </div>
+                        
+                        <div class="form-actions">
+                            <button type="submit" name="action" value="reject" class="btn btn-danger">
+                                <i class="fas fa-times"></i> Not Recommended
+                            </button>
+                            <button type="submit" name="action" value="approve" class="btn btn-success">
+                                <i class="fas fa-check"></i> Recommend & Forward
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.application-header {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    margin-bottom: 1.5rem;
+    box-shadow: var(--card-shadow);
+}
+.header-info {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+.header-info h2 { margin: 0; }
+.ref-number {
+    background: var(--background-color);
+    padding: 4px 12px;
+    border-radius: 4px;
+    font-family: monospace;
+}
+.header-meta {
+    margin-top: 1rem;
+    display: flex;
+    gap: 2rem;
+    color: var(--text-secondary);
+    flex-wrap: wrap;
+}
+.review-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+}
+@media (max-width: 1024px) {
+    .review-grid { grid-template-columns: 1fr; }
+}
+.info-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
+}
+.info-item label {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+.info-item span {
+    font-weight: 600;
+}
+.info-item .highlight {
+    font-size: 1.25rem;
+    color: var(--primary-color);
+}
+.honors-badge {
+    background: #ffd700;
+    color: #333;
+    padding: 2px 8px;
+    border-radius: 4px;
+}
+.documents-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+.doc-link {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    background: var(--background-color);
+    border-radius: 6px;
+    text-decoration: none;
+    color: inherit;
+    transition: background 0.2s;
+}
+.doc-link:hover {
+    background: #e0e0e0;
+}
+.doc-link .fa-file-pdf { color: #dc3545; }
+.doc-link .fa-check-circle { margin-left: auto; }
+.history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+.history-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+.history-item > div {
+    display: flex;
+    flex-direction: column;
+}
+.history-item small { color: var(--text-secondary); }
+.sticky-form {
+    position: sticky;
+    top: 1rem;
+}
+.scoring-section {
+    background: var(--background-color);
+    padding: 1rem;
+    border-radius: 8px;
+    margin-bottom: 1.5rem;
+}
+.scoring-section h4 {
+    margin: 0 0 1rem;
+}
+.score-item {
+    margin-bottom: 1rem;
+}
+.score-item:last-child {
+    margin-bottom: 0;
+}
+.score-item label {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-weight: 500;
+}
+.score-input {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+.score-input input[type="range"] {
+    flex: 1;
+}
+.score-input output {
+    width: 30px;
+    text-align: center;
+    font-weight: 600;
+    background: var(--primary-color);
+    color: white;
+    padding: 2px 8px;
+    border-radius: 4px;
+}
+.recommendation-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 1rem;
+    background: #e8f4fd;
+    border-radius: 8px;
+    margin-bottom: 1rem;
+}
+.recommendation-notice i {
+    color: var(--primary-color);
+    margin-top: 2px;
+}
+.recommendation-notice p {
+    margin: 0;
+    font-size: 0.9rem;
+}
+.text-success { color: #28a745; }
+.text-danger { color: #dc3545; }
+</style>
+{% endblock %}

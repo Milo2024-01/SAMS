@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+
+{% block title %}Scholar Compliance{% endblock %}
+{% block page_title %}Scholar Compliance{% endblock %}
+
+{% block content %}
+<div class="compliance-management-page">
+    <!-- Scholar Header -->
+    <div class="scholar-header">
+        <div class="scholar-info">
+            <div class="avatar-lg">{{ application.applicant.first_name[0] }}{{ application.applicant.last_name[0] }}</div>
+            <div>
+                <h2>{{ application.applicant.full_name }}</h2>
+                <p>{{ application.scholarship.name }}</p>
+                <p class="text-muted">{{ application.school_name }} | {{ application.course }}</p>
+            </div>
+        </div>
+        <div class="scholar-stats">
+            <div class="stat">
+                <span class="value">{{ application.gpa }}</span>
+                <span class="label">Current GPA</span>
+            </div>
+            <div class="stat">
+                <span class="value">{{ application.scholarship.renewal_min_gpa }}</span>
+                <span class="label">Required GPA</span>
+            </div>
+        </div>
+    </div>
+    
+    <div class="compliance-grid">
+        <!-- Add Compliance Record -->
+        <div class="form-card">
+            <div class="card-header">
+                <h3><i class="fas fa-plus"></i> Add Compliance Record</h3>
+            </div>
+            <form method="POST" action="{{ url_for('coordinator_scholar_compliance', application_id=application.id) }}">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="period">Period *</label>
+                        <input type="text" id="period" name="period" required placeholder="e.g., 2025-2026 1st Semester">
+                    </div>
+                    <div class="form-group">
+                        <label for="record_type">Record Type *</label>
+                        <select id="record_type" name="record_type" required>
+                            <option value="">Select type</option>
+                            <option value="grades">Grades Submission</option>
+                            <option value="attendance">Attendance</option>
+                            <option value="conduct">Conduct</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="current_gpa">Current GPA</label>
+                        <input type="number" id="current_gpa" name="current_gpa" step="0.01" min="1.0" max="5.0">
+                    </div>
+                    <div class="form-group">
+                        <label for="status">Status *</label>
+                        <select id="status" name="status" required>
+                            <option value="compliant">Compliant</option>
+                            <option value="warning">Warning</option>
+                            <option value="violation">Violation</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="notes">Notes</label>
+                    <textarea id="notes" name="notes" rows="3" placeholder="Additional notes..."></textarea>
+                </div>
+                
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i> Save Record
+                </button>
+            </form>
+        </div>
+        
+        <!-- Compliance History -->
+        <div class="form-card">
+            <div class="card-header">
+                <h3><i class="fas fa-history"></i> Compliance History</h3>
+            </div>
+            <div class="card-body">
+                {% if compliance_records %}
+                <div class="compliance-list">
+                    {% for record in compliance_records %}
+                    <div class="compliance-record {{ record.status }}">
+                        <div class="record-header">
+                            <span class="period">{{ record.period }}</span>
+                            <span class="status-badge status-{{ record.status }}">{{ record.status|title }}</span>
+                        </div>
+                        <div class="record-body">
+                            <p><strong>Type:</strong> {{ record.record_type|title }}</p>
+                            {% if record.current_gpa %}
+                            <p><strong>GPA:</strong> {{ record.current_gpa }} 
+                                {% if record.gpa_met %}
+                                <i class="fas fa-check-circle text-success"></i>
+                                {% else %}
+                                <i class="fas fa-times-circle text-danger"></i>
+                                {% endif %}
+                            </p>
+                            {% endif %}
+                            {% if record.notes %}
+                            <p><strong>Notes:</strong> {{ record.notes }}</p>
+                            {% endif %}
+                            <p class="record-date">{{ record.created_at.strftime('%B %d, %Y') }}</p>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="empty-state small">
+                    <i class="fas fa-clipboard-list"></i>
+                    <p>No compliance records yet</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    
+    <div class="page-actions">
+        <a href="{{ url_for('coordinator_scholars') }}" class="btn btn-outline">
+            <i class="fas fa-arrow-left"></i> Back to Scholars
+        </a>
+    </div>
+</div>
+{% endblock %}

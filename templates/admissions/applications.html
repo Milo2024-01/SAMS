@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Applications - Admissions{% endblock %}
+{% block page_title %}Applications{% endblock %}
+
+{% block content %}
+<div class="applications-page">
+    <!-- Filter -->
+    <div class="filter-bar">
+        <a href="{{ url_for('admissions_applications', status='submitted') }}" class="filter-btn {{ 'active' if status_filter == 'submitted' }}">Submitted</a>
+        <a href="{{ url_for('admissions_applications', status='admissions_review') }}" class="filter-btn {{ 'active' if status_filter == 'admissions_review' }}">Reviewed</a>
+        <a href="{{ url_for('admissions_applications', status='all') }}" class="filter-btn {{ 'active' if status_filter == 'all' }}">All</a>
+    </div>
+    
+    <!-- Applications Table -->
+    <div class="table-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Reference</th>
+                    <th>Applicant</th>
+                    <th>Scholarship</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Submitted</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for app in applications %}
+                <tr>
+                    <td><code>{{ app.reference_number }}</code></td>
+                    <td>{{ app.applicant.full_name }}</td>
+                    <td>{{ app.scholarship.name }}</td>
+                    <td>{{ 'New' if app.applicant_type == 'new' else 'Continuing' }}</td>
+                    <td><span class="status-badge status-{{ app.status }}">{{ app.status_label }}</span></td>
+                    <td>{{ app.submitted_at.strftime('%b %d, %Y') if app.submitted_at else '-' }}</td>
+                    <td>
+                        <a href="{{ url_for('admissions_review_application', application_id=app.id) }}" class="btn btn-sm btn-primary">
+                            <i class="fas fa-eye"></i> Review
+                        </a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center">No applications found</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

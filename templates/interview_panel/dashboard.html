@@ -1,0 +1,332 @@
+{% extends "base.html" %}
+
+{% block title %}Interview Panel Dashboard{% endblock %}
+{% block page_title %}Interview Panel Dashboard{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <!-- Stats Cards -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-icon pending">
+                <i class="fas fa-users"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.pending_interviews }}</span>
+                <span class="stat-label">Pending Interviews</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon success">
+                <i class="fas fa-calendar-check"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.scheduled }}</span>
+                <span class="stat-label">Scheduled Today</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon info">
+                <i class="fas fa-clipboard-check"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.completed_interviews }}</span>
+                <span class="stat-label">Completed This Week</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon primary">
+                <i class="fas fa-chart-line"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.recommended }}%</span>
+                <span class="stat-label">Recommendation Rate</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Workflow Steps -->
+    <div class="workflow-info">
+        <h3><i class="fas fa-tasks"></i> Interview Panel Workflow (Steps 10-13)</h3>
+        <div class="workflow-steps">
+            <div class="step">
+                <div class="step-number">10</div>
+                <div class="step-content">
+                    <strong>Conduct Interviews</strong>
+                    <p>Evaluate each applicant's academic standing, financial capability, and career goals</p>
+                </div>
+            </div>
+            <div class="step">
+                <div class="step-number">11</div>
+                <div class="step-content">
+                    <strong>Recommend Coverage</strong>
+                    <p>Suggest scholarship coverage percentage based on interview assessment</p>
+                </div>
+            </div>
+            <div class="step">
+                <div class="step-number">12</div>
+                <div class="step-content">
+                    <strong>Submit Recommendation</strong>
+                    <p>Attach Recommendation Letter and interview results to application</p>
+                </div>
+            </div>
+            <div class="step">
+                <div class="step-number">13</div>
+                <div class="step-content">
+                    <strong>Forward to Campus Director</strong>
+                    <p>Send endorsed applications for final approval</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Today's Interviews -->
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-calendar-alt"></i> Today's Interviews</h3>
+        </div>
+        
+        {% if today_interviews %}
+        <div class="interview-list">
+            {% for interview in today_interviews %}
+            <div class="interview-item">
+                <div class="interview-time">
+                    <i class="fas fa-clock"></i>
+                    {{ interview.interview_datetime.strftime('%I:%M %p') }}
+                </div>
+                <div class="interview-details">
+                    <strong>{{ interview.applicant.full_name }}</strong>
+                    <span>{{ interview.scholarship.name }}</span>
+                </div>
+                <a href="{{ url_for('interview_panel_review', application_id=interview.id) }}" class="btn btn-sm btn-primary">
+                    <i class="fas fa-play"></i> Start Interview
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-muted">No interviews scheduled for today</p>
+        {% endif %}
+    </div>
+    
+    <!-- Pending Applications -->
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-hourglass-half"></i> Awaiting Interview</h3>
+            <a href="{{ url_for('interview_panel_applications') }}" class="btn btn-sm btn-outline">View All</a>
+        </div>
+        
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Applicant</th>
+                        <th>Scholarship</th>
+                        <th>Type</th>
+                        <th>Coverage</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for app in pending_applications[:5] %}
+                    <tr>
+                        <td>
+                            <strong>{{ app.applicant.full_name }}</strong>
+                        </td>
+                        <td>{{ app.scholarship.name }}</td>
+                        <td>
+                            <span class="type-badge">{{ app.scholarship.scholarship_type | replace('_', ' ') | title }}</span>
+                        </td>
+                        <td>
+                            {% if app.recommended_coverage %}
+                            <span class="coverage-badge">{{ app.recommended_coverage }}%</span>
+                            {% else %}
+                            <span class="text-muted">To Recommend</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{{ url_for('interview_panel_schedule', application_id=app.id) }}" class="btn btn-sm btn-secondary">
+                                <i class="fas fa-calendar"></i> Schedule
+                            </a>
+                            <a href="{{ url_for('interview_panel_review', application_id=app.id) }}" class="btn btn-sm btn-primary">
+                                <i class="fas fa-search"></i> Review
+                            </a>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center">No pending applications</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <!-- Interview Assessment Criteria -->
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-clipboard-list"></i> Assessment Criteria</h3>
+        </div>
+        <div class="criteria-grid">
+            <div class="criteria-item">
+                <div class="criteria-icon"><i class="fas fa-graduation-cap"></i></div>
+                <div class="criteria-content">
+                    <strong>Academic Standing</strong>
+                    <p>Review GPA, lowest grade, and academic achievements</p>
+                </div>
+            </div>
+            <div class="criteria-item">
+                <div class="criteria-icon"><i class="fas fa-money-bill-wave"></i></div>
+                <div class="criteria-content">
+                    <strong>Financial Capability</strong>
+                    <p>Assess family income and financial need</p>
+                </div>
+            </div>
+            <div class="criteria-item">
+                <div class="criteria-icon"><i class="fas fa-bullseye"></i></div>
+                <div class="criteria-content">
+                    <strong>Career Goals</strong>
+                    <p>Evaluate motivation and career aspirations</p>
+                </div>
+            </div>
+            <div class="criteria-item">
+                <div class="criteria-icon"><i class="fas fa-heart"></i></div>
+                <div class="criteria-content">
+                    <strong>Character & Commitment</strong>
+                    <p>Assess willingness to fulfill scholar duties</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+.stat-card {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    box-shadow: var(--card-shadow);
+}
+.stat-icon {
+    width: 50px;
+    height: 50px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+}
+.stat-icon.pending { background: #fff3e0; color: #f57c00; }
+.stat-icon.success { background: #e8f5e9; color: #43a047; }
+.stat-icon.info { background: #e3f2fd; color: #1976d2; }
+.stat-icon.primary { background: var(--primary-light); color: var(--primary-color); }
+.stat-number { font-size: 1.5rem; font-weight: 700; display: block; }
+.stat-label { color: var(--text-secondary); font-size: 0.9rem; }
+.workflow-info {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    margin-bottom: 1.5rem;
+    box-shadow: var(--card-shadow);
+}
+.workflow-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+    margin-top: 1rem;
+}
+.step {
+    display: flex;
+    gap: 1rem;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+}
+.step-number {
+    width: 32px;
+    height: 32px;
+    background: var(--primary-color);
+    color: white;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+.step-content p { margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--text-secondary); }
+.interview-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.interview-item {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+}
+.interview-time {
+    padding: 0.5rem 1rem;
+    background: var(--primary-color);
+    color: white;
+    border-radius: 6px;
+    font-weight: 600;
+}
+.interview-details {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+.interview-details span { color: var(--text-secondary); font-size: 0.9rem; }
+.type-badge {
+    background: #e8f5e9;
+    color: #2e7d32;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.85rem;
+}
+.coverage-badge {
+    background: #fff3e0;
+    color: #ef6c00;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+}
+.criteria-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+}
+.criteria-item {
+    display: flex;
+    gap: 1rem;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+}
+.criteria-icon {
+    width: 40px;
+    height: 40px;
+    background: var(--primary-light);
+    color: var(--primary-color);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.criteria-content p { margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--text-secondary); }
+</style>
+{% endblock %}

@@ -1,0 +1,268 @@
+{% extends "base.html" %}
+
+{% block title %}Cashier Dashboard{% endblock %}
+{% block page_title %}Cashier Dashboard{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <!-- Stats Cards -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-icon pending">
+                <i class="fas fa-file-invoice-dollar"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.pending_assessment }}</span>
+                <span class="stat-label">Pending Assessment</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon success">
+                <i class="fas fa-check-circle"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.processed_today }}</span>
+                <span class="stat-label">Processed Today</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon info">
+                <i class="fas fa-money-bill-wave"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">₱{{ "{:,.0f}".format(stats.total_discounts or 0) }}</span>
+                <span class="stat-label">Total Discounts (Term)</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon primary">
+                <i class="fas fa-users"></i>
+            </div>
+            <div class="stat-info">
+                <span class="stat-number">{{ stats.active_scholars }}</span>
+                <span class="stat-label">Active Scholars</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Workflow Steps -->
+    <div class="workflow-info">
+        <h3><i class="fas fa-tasks"></i> Cashier Workflow (Steps 20-21)</h3>
+        <div class="workflow-steps">
+            <div class="step">
+                <div class="step-number">20</div>
+                <div class="step-content">
+                    <strong>Generate Fee Assessment</strong>
+                    <p>Create assessment of fees reflecting scholarship discount based on approved coverage</p>
+                </div>
+            </div>
+            <div class="step">
+                <div class="step-number">21</div>
+                <div class="step-content">
+                    <strong>Issue Receipts</strong>
+                    <p>Process payment and issue official receipt with discount applied</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Pending Assessments -->
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-clock"></i> Pending Fee Assessments</h3>
+            <a href="{{ url_for('cashier_applications') }}" class="btn btn-sm btn-outline">View All</a>
+        </div>
+        
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Scholar</th>
+                        <th>Scholarship</th>
+                        <th>Coverage</th>
+                        <th>Tuition Fee</th>
+                        <th>Discount</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for app in pending_assessments[:10] %}
+                    <tr>
+                        <td>
+                            <strong>{{ app.applicant.full_name }}</strong>
+                            <br><small class="ref-number">{{ app.reference_number }}</small>
+                        </td>
+                        <td>
+                            <span class="scholarship-badge">{{ app.scholarship.name }}</span>
+                        </td>
+                        <td>
+                            <span class="coverage-badge coverage-{{ app.approved_coverage or app.recommended_coverage }}">
+                                {{ app.approved_coverage or app.recommended_coverage }}%
+                            </span>
+                        </td>
+                        <td>
+                            {% set tuition = app.scholarship.tuition_fee or 25000 %}
+                            ₱{{ "{:,.2f}".format(tuition) }}
+                        </td>
+                        <td class="discount-amount">
+                            {% set coverage = app.approved_coverage or app.recommended_coverage or 0 %}
+                            {% set tuition = app.scholarship.tuition_fee or 25000 %}
+                            -₱{{ "{:,.2f}".format(tuition * coverage / 100) }}
+                        </td>
+                        <td>
+                            <a href="{{ url_for('cashier_fee_assessment', application_id=app.id) }}" class="btn btn-sm btn-primary">
+                                <i class="fas fa-calculator"></i> Process
+                            </a>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="6" class="text-center">No pending assessments</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <!-- Recent Transactions -->
+    <div class="form-card">
+        <div class="card-header">
+            <h3><i class="fas fa-history"></i> Recent Transactions</h3>
+        </div>
+        
+        <div class="transactions-list">
+            {% for txn in recent_transactions[:5] %}
+            <div class="transaction-item">
+                <div class="txn-info">
+                    <strong>{{ txn.applicant.full_name }}</strong>
+                    <span>{{ txn.scholarship.name }} - {{ txn.coverage_percentage or 0 }}% coverage</span>
+                </div>
+                <div class="txn-amount">
+                    <span class="discount">-₱{{ "{:,.2f}".format(txn.fee_assessment_amount or 0) }}</span>
+                    <small>{{ txn.fee_assessment_date.strftime('%b %d, %Y') if txn.fee_assessment_date else '-' }}</small>
+                </div>
+            </div>
+            {% else %}
+            <p class="text-muted">No recent transactions</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<style>
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+.stat-card {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    box-shadow: var(--card-shadow);
+}
+.stat-icon {
+    width: 50px;
+    height: 50px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+}
+.stat-icon.pending { background: #fff3e0; color: #f57c00; }
+.stat-icon.success { background: #e8f5e9; color: #43a047; }
+.stat-icon.info { background: #e3f2fd; color: #1976d2; }
+.stat-icon.primary { background: var(--primary-light); color: var(--primary-color); }
+.stat-number { font-size: 1.5rem; font-weight: 700; display: block; }
+.stat-label { color: var(--text-secondary); font-size: 0.9rem; }
+.workflow-info {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 12px;
+    margin-bottom: 1.5rem;
+    box-shadow: var(--card-shadow);
+}
+.workflow-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1rem;
+    margin-top: 1rem;
+}
+.step {
+    display: flex;
+    gap: 1rem;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+}
+.step-number {
+    width: 32px;
+    height: 32px;
+    background: var(--primary-color);
+    color: white;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+.step-content p { margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--text-secondary); }
+.ref-number { font-family: monospace; }
+.scholarship-badge {
+    background: var(--primary-light);
+    color: var(--primary-color);
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.85rem;
+}
+.coverage-badge {
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-weight: 600;
+}
+.coverage-badge.coverage-100 { background: #e8f5e9; color: #2e7d32; }
+.coverage-badge.coverage-50 { background: #e3f2fd; color: #1565c0; }
+.coverage-badge.coverage-40 { background: #fff3e0; color: #ef6c00; }
+.coverage-badge.coverage-30 { background: #fce4ec; color: #c2185b; }
+.coverage-badge.coverage-20 { background: #f3e5f5; color: #7b1fa2; }
+.discount-amount {
+    color: #2e7d32;
+    font-weight: 600;
+}
+.transactions-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.transaction-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem;
+    background: var(--background-color);
+    border-radius: 8px;
+}
+.txn-info {
+    display: flex;
+    flex-direction: column;
+}
+.txn-info span { color: var(--text-secondary); font-size: 0.9rem; }
+.txn-amount {
+    text-align: right;
+}
+.txn-amount .discount {
+    color: #2e7d32;
+    font-weight: 600;
+    font-size: 1.1rem;
+}
+.txn-amount small { display: block; color: var(--text-secondary); }
+.text-muted { color: #6c757d; }
+</style>
+{% endblock %}
