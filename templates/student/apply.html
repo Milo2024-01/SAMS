@@ -1,327 +1,94 @@
 {% extends "base.html" %}
-
 {% block title %}Apply for {{ scholarship.name }}{% endblock %}
-{% block page_title %}Scholarship Application{% endblock %}
+{% block page_title %}Apply – {{ scholarship.name }}{% endblock %}
 
 {% block content %}
-<div class="application-page">
-    <!-- Scholarship Info -->
-    <div class="scholarship-summary">
-        <div class="summary-header">
-            <h2>{{ scholarship.name }}</h2>
-            <span class="scholarship-type-badge">{{ scholarship.type_label }}</span>
-        </div>
+<div class="dashboard-card">
+    <div class="card-header"><h3><i class="fas fa-award"></i> {{ scholarship.name }}</h3></div>
+    <div class="card-body">
         <p>{{ scholarship.description }}</p>
-        <div class="summary-details">
-            <span><i class="fas fa-calendar"></i> {{ scholarship.academic_year }}</span>
-            <span><i class="fas fa-book"></i> {{ scholarship.semester }}</span>
-            {% if scholarship.min_gpa %}
-            <span><i class="fas fa-star"></i> Min GPA: {{ scholarship.min_gpa }}</span>
-            {% endif %}
-            {% if scholarship.student_assistance_hours %}
-            <span><i class="fas fa-clock"></i> {{ scholarship.student_assistance_hours }} hrs/term</span>
-            {% endif %}
-        </div>
-        
-        <!-- Coverage Levels -->
-        {% if coverage_levels %}
-        <div class="coverage-info">
-            <h4><i class="fas fa-percentage"></i> Coverage Benefits</h4>
-            <ul>
-            {% for key, level in coverage_levels.items() %}
-                <li><strong>{{ level.label }}</strong></li>
-            {% endfor %}
-            </ul>
-        </div>
-        {% endif %}
-        
-        <!-- Required Documents Preview -->
-        <div class="documents-info">
-            <h4><i class="fas fa-file-alt"></i> Required Documents</h4>
-            <ul>
-            {% for doc in required_documents %}
-                {% if doc.required %}
-                <li>{{ doc.label }} {% if doc.condition %}({{ doc.condition }} students){% endif %}</li>
-                {% endif %}
-            {% endfor %}
-            </ul>
+        <div class="info-grid" style="margin:1rem 0;">
+            <div class="info-item"><label>Discount</label><p>{{ scholarship.min_percentage }}% – {{ scholarship.max_percentage }}%</p></div>
+            <div class="info-item"><label>Maintaining Grade</label><p>{{ scholarship.maintaining_grade if scholarship.maintaining_grade else 'None' }}</p></div>
+            <div class="info-item"><label>No Failing Subjects</label><p>{{ 'Required' if scholarship.no_failing_grade else 'N/A' }}</p></div>
+            <div class="info-item"><label>Interview</label><p>{{ 'Required' if scholarship.requires_interview else 'Not required' }}</p></div>
         </div>
     </div>
-    
-    <!-- Application Form -->
-    <div class="form-card">
-        <div class="card-header">
-            <h3><i class="fas fa-edit"></i> Application Form</h3>
-        </div>
-        <form method="POST" action="{{ url_for('student_apply', scholarship_id=scholarship.id) }}" class="application-form">
-            <!-- Applicant Type -->
-            <div class="form-section">
-                <h4><i class="fas fa-user-check"></i> Applicant Status</h4>
+</div>
+
+<div class="dashboard-card" style="margin-top:1.5rem;">
+    <div class="card-header"><h3><i class="fas fa-edit"></i> Application Form</h3></div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('student_apply', scholarship_id=scholarship.id) }}">
+            <div class="form-grid">
                 <div class="form-group">
-                    <label>Are you a new or continuing student?</label>
-                    <div class="radio-group">
-                        <label class="radio-label">
-                            <input type="radio" name="applicant_type" value="new" checked>
-                            <span class="radio-mark"></span>
-                            New Student (First time enrollee)
-                        </label>
-                        <label class="radio-label">
-                            <input type="radio" name="applicant_type" value="continuing">
-                            <span class="radio-mark"></span>
-                            Continuing Student (Already enrolled)
-                        </label>
-                    </div>
+                    <label>Applicant Type</label>
+                    <select name="applicant_type" class="form-control" required>
+                        <option value="new">New Student</option>
+                        <option value="continuing">Continuing Student</option>
+                    </select>
                 </div>
-            </div>
-            
-            <!-- Personal Information -->
-            <div class="form-section">
-                <h4><i class="fas fa-user"></i> Personal Information</h4>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Full Name</label>
-                        <input type="text" value="{{ current_user.full_name }}" readonly class="readonly">
-                    </div>
-                    <div class="form-group">
-                        <label>Email</label>
-                        <input type="email" value="{{ current_user.email }}" readonly class="readonly">
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Academic Information -->
-            <div class="form-section">
-                <h4><i class="fas fa-graduation-cap"></i> Academic Information</h4>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="school_name">School/University Name *</label>
-                        <input type="text" id="school_name" name="school_name" required placeholder="Enter school name">
-                    </div>
-                    <div class="form-group">
-                        <label for="course">Course/Program *</label>
-                        <input type="text" id="course" name="course" required placeholder="e.g., BS Computer Science">
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="year_level">Year Level *</label>
-                        <select id="year_level" name="year_level" required>
-                            <option value="">Select year level</option>
-                            <option value="Incoming 1st Year">Incoming 1st Year</option>
-                            <option value="1st Year">1st Year</option>
-                            <option value="2nd Year">2nd Year</option>
-                            <option value="3rd Year">3rd Year</option>
-                            <option value="4th Year">4th Year</option>
-                            <option value="5th Year">5th Year</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="gpa">Current/Previous GPA (Average Grade) *</label>
-                        <input type="number" id="gpa" name="gpa" step="0.01" min="1.0" max="5.0" required placeholder="e.g., 1.75">
-                        <span class="form-hint">Use 1.0-5.0 scale (1.0 is highest)</span>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="lowest_grade">Lowest Subject Grade *</label>
-                        <input type="number" id="lowest_grade" name="lowest_grade" step="0.01" min="1.0" max="5.0" required placeholder="e.g., 2.00">
-                        <span class="form-hint">Your lowest grade in any subject</span>
-                    </div>
-                    {% if scholarship.scholarship_type == 'merit' %}
-                    <div class="form-group">
-                        <label for="honors_status">Honors Status *</label>
-                        <select id="honors_status" name="honors_status" required>
-                            <option value="">Select honors status</option>
-                            <option value="highest_honors">With Highest Honors</option>
-                            <option value="high_honors">With High Honors</option>
-                        </select>
-                    </div>
-                    {% endif %}
-                </div>
-            </div>
-            
-            <!-- Financial Information (for applicable scholarship types) -->
-            {% if scholarship.scholarship_type in ['financial_assistance_indigent', 'financial_assistance_working'] %}
-            <div class="form-section">
-                <h4><i class="fas fa-money-bill"></i> Financial Information</h4>
-                
-                {% if scholarship.scholarship_type == 'financial_assistance_indigent' %}
                 <div class="form-group">
-                    <label class="checkbox-label">
-                        <input type="checkbox" name="is_indigent" required>
-                        <span class="checkmark"></span>
-                        I certify that I am an indigent student
-                    </label>
+                    <label>School Name</label>
+                    <input type="text" name="school_name" class="form-control" value="Informatics College Manila" required>
                 </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="family_income">Annual Family Income (PHP)</label>
-                        <input type="number" id="family_income" name="family_income" placeholder="e.g., 120000">
-                    </div>
+                <div class="form-group">
+                    <label>Course / Program</label>
+                    <select name="course" class="form-control" required>
+                        <option value="">-- Select Course --</option>
+                        <option value="BSBA">BSBA - Bachelor of Science in Business Administration</option>
+                        <option value="BSCS">BSCS - Bachelor of Science in Computer Science</option>
+                        <option value="BSIS">BSIS - Bachelor of Science in Information Systems</option>
+                        <option value="BSIT">BSIT - Bachelor of Science in Information Technology</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Year Level</label>
+                    <select name="year_level" class="form-control" required>
+                        <option value="1st Year">1st Year</option>
+                        <option value="2nd Year">2nd Year</option>
+                        <option value="3rd Year">3rd Year</option>
+                        <option value="4th Year">4th Year</option>
+                    </select>
+                </div>
+
+                {% if scholarship.scholarship_type == 'financial_indigent' %}
+                <div class="form-group">
+                    <label>Monthly Income</label>
+                    <input type="number" step="0.01" name="monthly_income" class="form-control">
                 </div>
                 {% endif %}
-                
-                {% if scholarship.scholarship_type == 'financial_assistance_working' %}
+
+                {% if scholarship.scholarship_type in ['financial_indigent', 'financial_working'] %}
                 <div class="form-group">
-                    <label class="checkbox-label">
-                        <input type="checkbox" name="is_working_student" required>
-                        <span class="checkmark"></span>
-                        I am currently employed/working
-                    </label>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="monthly_income">Your Monthly Income (PHP) *</label>
-                        <input type="number" id="monthly_income" name="monthly_income" required placeholder="e.g., 15000">
-                        <span class="form-hint">Coverage: ≤₱17,500 (50%), ₱20,000-22,499 (40%), ₱22,500-25,000 (30%)</span>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="job_title">Job Title *</label>
-                        <input type="text" id="job_title" name="job_title" required placeholder="e.g., Customer Service Associate">
-                    </div>
-                    <div class="form-group">
-                        <label for="employer_name">Employer Name *</label>
-                        <input type="text" id="employer_name" name="employer_name" required placeholder="Company name">
-                    </div>
+                    <label>Annual Income</label>
+                    <input type="number" step="0.01" name="family_income" class="form-control">
                 </div>
                 {% endif %}
-            </div>
-            {% endif %}
-            
-            <!-- Partnership Information (for partnership scholarships) -->
-            {% if scholarship.scholarship_type.startswith('partnership_') %}
-            <div class="form-section">
-                <h4><i class="fas fa-handshake"></i> Partnership Information</h4>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="agency_affiliation">Agency Affiliation *</label>
-                        <select id="agency_affiliation" name="agency_affiliation" required>
-                            <option value="">Select agency</option>
-                            <option value="AFP">Armed Forces of the Philippines (AFP)</option>
-                            <option value="NBI">National Bureau of Investigation (NBI)</option>
-                            <option value="PNP">Philippine National Police (PNP)</option>
-                            <option value="LGU">Local Government Unit (LGU)</option>
-                        </select>
-                    </div>
+
+                <div class="form-group" style="grid-column:1/-1;">
+                    <label>Essay / Reason for Applying</label>
+                    <textarea name="essay" class="form-control" rows="4" placeholder="Why are you applying for this scholarship?"></textarea>
                 </div>
-                <div class="form-group">
-                    <label>Relationship to Agency</label>
-                    <div class="radio-group">
-                        <label class="radio-label">
-                            <input type="radio" name="is_dependent" value="on">
-                            <span class="radio-mark"></span>
-                            Dependent of Personnel
-                        </label>
-                        <label class="radio-label">
-                            <input type="radio" name="is_dependent" value="">
-                            <span class="radio-mark"></span>
-                            Personnel/Employee
-                        </label>
-                    </div>
+                <div class="form-group" style="grid-column:1/-1;">
+                    <label>Special Circumstances (optional)</label>
+                    <textarea name="special_circumstances" class="form-control" rows="3"></textarea>
                 </div>
             </div>
-            {% endif %}
-            
-            <!-- Essay -->
-            <div class="form-section">
-                <h4><i class="fas fa-pen"></i> Personal Statement</h4>
-                <div class="form-group">
-                    <label for="essay">Why do you deserve this scholarship? *</label>
-                    <textarea id="essay" name="essay" rows="5" required placeholder="Write about your academic achievements, goals, and why you need this scholarship..."></textarea>
-                    <span class="form-hint">Minimum 100 characters</span>
-                </div>
-                <div class="form-group">
-                    <label for="special_circumstances">Special Circumstances (Optional)</label>
-                    <textarea id="special_circumstances" name="special_circumstances" rows="3" placeholder="Any special circumstances we should consider..."></textarea>
-                </div>
-            </div>
-            
-            <!-- Scholar Duties Agreement -->
-            <div class="form-section">
-                <h4><i class="fas fa-clipboard-check"></i> Scholar's Duties</h4>
-                <div class="duties-info">
-                    <p>By applying for this scholarship, you agree to fulfill the following duties if awarded:</p>
-                    <ul>
-                        {% if scholarship.student_assistance_hours %}
-                        <li><strong>Complete {{ scholarship.student_assistance_hours }} hours of Student Assistance Work per term.</strong></li>
-                        {% endif %}
-                        <li>Maintain specific grade requirements depending on scholarship level.</li>
-                        {% if scholarship.no_failing_grades %}
-                        <li>No failing grades allowed.</li>
-                        {% endif %}
-                        {% if scholarship.duties_description %}
-                        <li>{{ scholarship.duties_description }}</li>
-                        {% endif %}
-                    </ul>
-                </div>
-                <div class="form-group">
-                    <label class="checkbox-label">
-                        <input type="checkbox" name="agree_duties" required>
-                        <span class="checkmark"></span>
-                        I understand and agree to fulfill all scholar duties if awarded this scholarship.
-                    </label>
-                </div>
-            </div>
-            
-            <!-- Submit -->
-            <div class="form-actions">
-                <a href="{{ url_for('student_scholarships') }}" class="btn btn-outline">
-                    <i class="fas fa-arrow-left"></i> Back
-                </a>
-                <button type="submit" class="btn btn-primary">
-                    <i class="fas fa-save"></i> Save & Continue to Upload Documents
-                </button>
+
+            <h4 style="margin-top:1.5rem;">Required Documents</h4>
+            <ul style="margin:.5rem 0 1rem 1.5rem;">
+                {% for doc in required_documents %}
+                <li>{{ doc.label }} {% if doc.required %}<span style="color:var(--danger-color);">*</span>{% endif %}</li>
+                {% endfor %}
+            </ul>
+            <p class="text-muted">You will upload documents in the next step.</p>
+
+            <div class="form-actions" style="margin-top:1.5rem;">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Save Draft & Upload Documents</button>
+                <a href="{{ url_for('student_scholarships') }}" class="btn btn-outline">Cancel</a>
             </div>
         </form>
     </div>
 </div>
-
-<style>
-.scholarship-type-badge {
-    background: var(--primary-color);
-    color: white;
-    padding: 4px 12px;
-    border-radius: 20px;
-    font-size: 0.85rem;
-}
-.coverage-info, .documents-info {
-    margin-top: 1rem;
-    padding: 1rem;
-    background: var(--background-color);
-    border-radius: 8px;
-}
-.coverage-info h4, .documents-info h4 {
-    margin-bottom: 0.5rem;
-    color: var(--primary-color);
-}
-.coverage-info ul, .documents-info ul {
-    margin: 0;
-    padding-left: 1.5rem;
-}
-.duties-info {
-    background: #fff3cd;
-    padding: 1rem;
-    border-radius: 8px;
-    margin-bottom: 1rem;
-}
-.duties-info ul {
-    margin: 0.5rem 0 0 0;
-    padding-left: 1.5rem;
-}
-.radio-group {
-    display: flex;
-    gap: 1.5rem;
-    margin-top: 0.5rem;
-}
-.radio-label {
-    display: flex;
-    align-items: center;
-    cursor: pointer;
-}
-.radio-label input[type="radio"] {
-    margin-right: 0.5rem;
-}
-</style>
 {% endblock %}

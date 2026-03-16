@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Endorsees{% endblock %}
+{% block page_title %}Endorsees List{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="filter-bar">
+        <a href="{{ url_for('marketing_endorsees', status='all') }}" class="btn btn-sm {% if status_filter == 'all' %}btn-primary{% else %}btn-outline{% endif %}">All</a>
+        <a href="{{ url_for('marketing_endorsees', status='submitted') }}" class="btn btn-sm {% if status_filter == 'submitted' %}btn-primary{% else %}btn-outline{% endif %}">Pending</a>
+        <a href="{{ url_for('marketing_endorsees', status='endorsed') }}" class="btn btn-sm {% if status_filter == 'endorsed' %}btn-primary{% else %}btn-outline{% endif %}">Endorsed</a>
+    </div>
+</div>
+
+<div class="dashboard-card">
+    <div class="card-body">
+        {% if applications %}
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Ref #</th><th>Applicant</th><th>Scholarship</th><th>Type</th><th>Status</th><th>Submitted</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                    {% for app in applications %}
+                    <tr>
+                        <td>{{ app.reference_number }}</td>
+                        <td>{{ app.applicant.full_name }}</td>
+                        <td>{{ app.scholarship.name }}</td>
+                        <td>{{ app.scholarship.type_label }}</td>
+                        <td><span class="status-badge status-{{ app.status }}">{{ app.status_label }}</span></td>
+                        <td>{{ app.submitted_at|ph_date }}</td>
+                        <td><a href="{{ url_for('marketing_review', application_id=app.id) }}" class="btn btn-sm btn-primary">Review</a></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state"><i class="fas fa-inbox"></i><h4>No applications found</h4></div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

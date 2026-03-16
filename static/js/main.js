@@ -106,11 +106,12 @@ function initDropdowns() {
  * Alert Dismissal
  */
 function initAlerts() {
-    const alerts = document.querySelectorAll('.alert');
-    
-    alerts.forEach(alert => {
+    // Only target alerts inside .flash-messages for auto-dismiss
+    const flashAlerts = document.querySelectorAll('.flash-messages .alert');
+
+    flashAlerts.forEach(alert => {
         const closeBtn = alert.querySelector('.alert-close');
-        
+
         if (closeBtn) {
             closeBtn.addEventListener('click', function() {
                 alert.style.opacity = '0';
@@ -120,8 +121,8 @@ function initAlerts() {
                 }, 200);
             });
         }
-        
-        // Auto-dismiss after 5 seconds
+
+        // Auto-dismiss flash messages after 5 seconds
         setTimeout(() => {
             if (alert.parentNode) {
                 alert.style.opacity = '0';
@@ -133,6 +134,19 @@ function initAlerts() {
                 }, 200);
             }
         }, 5000);
+    });
+
+    // Close button only (no auto-dismiss) for persistent inline alerts outside flash-messages
+    const inlineAlerts = document.querySelectorAll('.alert:not(.flash-messages .alert)');
+    inlineAlerts.forEach(alert => {
+        const closeBtn = alert.querySelector('.alert-close');
+        if (closeBtn) {
+            closeBtn.addEventListener('click', function() {
+                alert.style.opacity = '0';
+                alert.style.transform = 'translateY(-10px)';
+                setTimeout(() => { alert.remove(); }, 200);
+            });
+        }
     });
 }
 

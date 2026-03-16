@@ -1,100 +1,35 @@
 {% extends "base.html" %}
-
 {% block title %}Available Scholarships{% endblock %}
 {% block page_title %}Available Scholarships{% endblock %}
 
 {% block content %}
-<div class="scholarships-page">
-    <!-- Page Header -->
-    <div class="page-header">
-        <p>Browse and apply for available scholarship programs</p>
-    </div>
-    
-    <!-- Scholarships Grid -->
-    <div class="scholarships-grid">
-        {% if scholarships %}
-            {% for scholarship in scholarships %}
-            <div class="scholarship-card">
-                <div class="scholarship-header">
-                    <div class="scholarship-badges">
-                        {% if scholarship.is_open %}
-                        <span class="badge badge-success">Open</span>
-                        {% else %}
-                        <span class="badge badge-danger">Closed</span>
-                        {% endif %}
-                        {% if scholarship.requires_interview %}
-                        <span class="badge badge-info">Interview Required</span>
-                        {% endif %}
-                    </div>
-                    <div class="scholarship-amount">
-                        <span class="badge badge-primary">{{ scholarship.scholarship_type|replace('_', ' ')|title }}</span>
-                        <span class="coverage">Up to {{ scholarship.coverage_levels.split(',')[0] if scholarship.coverage_levels else '100' }}%</span>
-                    </div>
+<div class="dashboard">
+    {% if scholarships %}
+    <div class="scholarship-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:1.5rem;">
+        {% for s in scholarships %}
+        <div class="dashboard-card">
+            <div class="card-header">
+                <h3>{{ s.name }}</h3>
+            </div>
+            <div class="card-body">
+                <p>{{ s.description or '' }}</p>
+                <div class="info-grid" style="margin-top:1rem;">
+                 {# <div class="info-item"><label>Type</label><p>{{ s.type_label }}</p></div>#}   
+                   <!-- <div class="info-item"><label>Discount</label><p>{{ s.min_percentage }}% – {{ s.max_percentage }}%</p></div>
+                    <div class="info-item"><label>Maintaining Grade</label><p>{{ s.maintaining_grade if s.maintaining_grade else 'None' }}</p></div>
+                    <div class="info-item"><label>No Failing</label><p>{{ 'Required' if s.no_failing_grade else 'N/A' }}</p></div>
+                    <div class="info-item"><label>Interview</label><p>{{ 'Required' if s.requires_interview else 'Not required' }}</p></div> -->
+                   
                 </div>
-                
-                <div class="scholarship-body">
-                    <h3>{{ scholarship.name }}</h3>
-                    <p class="description">{{ scholarship.description }}</p>
-                    
-                    <div class="scholarship-details">
-                        <div class="detail-row">
-                            <span class="detail-label"><i class="fas fa-calendar"></i> Academic Year</span>
-                            <span class="detail-value">{{ scholarship.academic_year or 'N/A' }}</span>
-                        </div>
-                        <div class="detail-row">
-                            <span class="detail-label"><i class="fas fa-book"></i> Semester</span>
-                            <span class="detail-value">{{ scholarship.semester or 'N/A' }}</span>
-                        </div>
-                        {% if scholarship.min_gpa %}
-                        <div class="detail-row">
-                            <span class="detail-label"><i class="fas fa-star"></i> Minimum GPA</span>
-                            <span class="detail-value">{{ scholarship.min_gpa }}</span>
-                        </div>
-                        {% endif %}
-                        <div class="detail-row">
-                            <span class="detail-label"><i class="fas fa-users"></i> Available Slots</span>
-                            <span class="detail-value">{{ scholarship.slots - scholarship.slots_filled }} / {{ scholarship.slots }}</span>
-                        </div>
-                        {% if scholarship.max_monthly_income %}
-                        <div class="detail-row">
-                            <span class="detail-label"><i class="fas fa-money-bill"></i> Max Family Income</span>
-                            <span class="detail-value">₱{{ "{:,.0f}".format(scholarship.max_monthly_income) }}/month</span>
-                        </div>
-                        {% endif %}
-                    </div>
-                    
-                    {% if scholarship.renewable %}
-                    <div class="renewable-badge">
-                        <i class="fas fa-sync"></i> Renewable (Min GPA: {{ scholarship.renewal_min_gpa }})
-                    </div>
-                    {% endif %}
-                </div>
-                
-                <div class="scholarship-footer">
-                    {% set available_slots = scholarship.slots - scholarship.slots_filled %}
-                    {% if scholarship.is_open and available_slots > 0 %}
-                    <a href="{{ url_for('student_apply', scholarship_id=scholarship.id) }}" class="btn btn-primary btn-block">
-                        <i class="fas fa-paper-plane"></i> Apply Now
-                    </a>
-                    {% elif available_slots <= 0 %}
-                    <button class="btn btn-secondary btn-block" disabled>
-                        <i class="fas fa-ban"></i> No Slots Available
-                    </button>
-                    {% else %}
-                    <button class="btn btn-secondary btn-block" disabled>
-                        <i class="fas fa-clock"></i> Applications Closed
-                    </button>
-                    {% endif %}
+                <div style="margin-top:1rem;">
+                    <a href="{{ url_for('student_apply', scholarship_id=s.id) }}" class="btn btn-primary"><i class="fas fa-paper-plane"></i> Apply Now</a>
                 </div>
             </div>
-            {% endfor %}
-        {% else %}
-        <div class="empty-state full-width">
-            <i class="fas fa-folder-open"></i>
-            <h3>No scholarships available</h3>
-            <p>Check back later for new scholarship opportunities</p>
         </div>
-        {% endif %}
+        {% endfor %}
     </div>
+    {% else %}
+    <div class="empty-state"><i class="fas fa-award"></i><h4>No scholarships available at this time</h4></div>
+    {% endif %}
 </div>
 {% endblock %}

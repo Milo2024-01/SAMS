@@ -1,127 +1,68 @@
 {% extends "base.html" %}
-
 {% block title %}Reports{% endblock %}
-{% block page_title %}Reports & Analytics{% endblock %}
+{% block page_title %}Reports{% endblock %}
 
 {% block content %}
-<div class="reports-page">
-    <!-- Summary Cards -->
-    <div class="stats-grid">
-        <div class="stat-card">
-            <div class="stat-icon blue">
-                <i class="fas fa-file-alt"></i>
-            </div>
-            <div class="stat-info">
-                <h3>{{ app_stats.total }}</h3>
-                <p>Total Applications</p>
-            </div>
+<div class="stats-grid">
+    <div class="stat-card"><div class="stat-icon" style="background:var(--primary-light);color:var(--primary)"><i class="fas fa-file-alt"></i></div><div class="stat-info"><h3>{{ stats.total_applications }}</h3><p>Total Applications</p></div></div>
+    <div class="stat-card"><div class="stat-icon" style="background:#d4edda;color:#155724"><i class="fas fa-check-circle"></i></div><div class="stat-info"><h3>{{ stats.active_scholars }}</h3><p>Active Scholars</p></div></div>
+    <div class="stat-card"><div class="stat-icon" style="background:#fff3cd;color:#856404"><i class="fas fa-clock"></i></div><div class="stat-info"><h3>{{ stats.pending }}</h3><p>In Progress</p></div></div>
+    <div class="stat-card"><div class="stat-icon" style="background:#f8d7da;color:#721c24"><i class="fas fa-times-circle"></i></div><div class="stat-info"><h3>{{ stats.rejected }}</h3><p>Rejected</p></div></div>
+</div>
+
+<!-- By Scholarship Type -->
+<div class="dashboard-card mt-3">
+    <div class="card-header"><h3><i class="fas fa-chart-bar"></i> Applications by Scholarship Type</h3></div>
+    <div class="card-body">
+        {% if type_stats %}
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead><tr><th>Scholarship</th><th>Type</th><th>Total Apps</th><th>Active</th><th>Pending</th><th>Rejected</th></tr></thead>
+                <tbody>
+                    {% for ts in type_stats %}
+                    <tr>
+                        <td><strong>{{ ts.name }}</strong></td>
+                        <td>{{ ts.type }}</td>
+                        <td>{{ ts.total }}</td>
+                        <td><span class="text-success">{{ ts.active }}</span></td>
+                        <td><span class="text-warning">{{ ts.pending }}</span></td>
+                        <td><span class="text-danger">{{ ts.rejected }}</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
-        <div class="stat-card">
-            <div class="stat-icon yellow">
-                <i class="fas fa-clock"></i>
-            </div>
-            <div class="stat-info">
-                <h3>{{ app_stats.submitted }}</h3>
-                <p>Pending Review</p>
-            </div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-icon green">
-                <i class="fas fa-check-circle"></i>
-            </div>
-            <div class="stat-info">
-                <h3>{{ app_stats.approved }}</h3>
-                <p>Approved</p>
-            </div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-icon red">
-                <i class="fas fa-times-circle"></i>
-            </div>
-            <div class="stat-info">
-                <h3>{{ app_stats.rejected }}</h3>
-                <p>Rejected</p>
-            </div>
-        </div>
+        {% else %}
+        <p class="text-muted">No data available.</p>
+        {% endif %}
     </div>
-    
-    <!-- Scholarship Statistics -->
-    <div class="form-card">
-        <div class="card-header">
-            <h3><i class="fas fa-chart-bar"></i> Scholarship Statistics</h3>
+</div>
+
+<!-- Recent Applications -->
+<div class="dashboard-card mt-3">
+    <div class="card-header"><h3><i class="fas fa-list"></i> Recent Applications</h3></div>
+    <div class="card-body">
+        {% if recent_apps %}
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead><tr><th>Ref #</th><th>Applicant</th><th>Scholarship</th><th>Status</th><th>Coverage</th><th>Date</th></tr></thead>
+                <tbody>
+                    {% for app in recent_apps %}
+                    <tr>
+                        <td>{{ app.reference_number }}</td>
+                        <td>{{ app.applicant.full_name }}</td>
+                        <td>{{ app.scholarship.name }}</td>
+                        <td><span class="status-badge status-{{ app.status }}">{{ app.status_label }}</span></td>
+                        <td>{{ app.coverage_percentage or '-' }}{% if app.coverage_percentage %}%{% endif %}</td>
+                        <td>{{ app.created_at|ph_date }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
-        <div class="card-body">
-            {% if scholarship_stats %}
-            <div class="table-container">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Scholarship</th>
-                            <th>Total Applications</th>
-                            <th>Approved</th>
-                            <th>Active Scholars</th>
-                            <th>Slots Used</th>
-                            <th>Utilization</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for stat in scholarship_stats %}
-                        {% set utilization = ((stat.slots_filled / stat.slots * 100) if stat.slots > 0 else 0) | round(1) %}
-                        <tr>
-                            <td><strong>{{ stat.name }}</strong></td>
-                            <td>{{ stat.total_applications }}</td>
-                            <td>{{ stat.approved }}</td>
-                            <td>{{ stat.active_scholars }}</td>
-                            <td>{{ stat.slots_filled }} / {{ stat.slots }}</td>
-                            <td>
-                                <div class="progress-bar">
-                                    <div class="progress" style="width: {{ utilization }}%;"></div>
-                                </div>
-                                <span>{{ utilization }}%</span>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            {% else %}
-            <div class="empty-state">
-                <i class="fas fa-chart-bar"></i>
-                <p>No scholarship data available</p>
-            </div>
-            {% endif %}
-        </div>
-    </div>
-    
-    <!-- Application Status Distribution -->
-    <div class="form-card">
-        <div class="card-header">
-            <h3><i class="fas fa-pie-chart"></i> Application Status Distribution</h3>
-        </div>
-        <div class="card-body">
-            <div class="status-distribution">
-                <div class="status-item">
-                    <span class="status-color submitted"></span>
-                    <span class="status-label">Submitted</span>
-                    <span class="status-count">{{ app_stats.submitted }}</span>
-                </div>
-                <div class="status-item">
-                    <span class="status-color approved"></span>
-                    <span class="status-label">Approved</span>
-                    <span class="status-count">{{ app_stats.approved }}</span>
-                </div>
-                <div class="status-item">
-                    <span class="status-color rejected"></span>
-                    <span class="status-label">Rejected</span>
-                    <span class="status-count">{{ app_stats.rejected }}</span>
-                </div>
-                <div class="status-item">
-                    <span class="status-color active"></span>
-                    <span class="status-label">Active Scholars</span>
-                    <span class="status-count">{{ app_stats.active }}</span>
-                </div>
-            </div>
-        </div>
+        {% else %}
+        <p class="text-muted">No applications yet.</p>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

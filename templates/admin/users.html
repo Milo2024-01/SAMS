@@ -1,73 +1,42 @@
 {% extends "base.html" %}
-
 {% block title %}Manage Users{% endblock %}
 {% block page_title %}Manage Users{% endblock %}
 
 {% block content %}
-<div class="users-management-page">
-    <!-- Filters and Actions -->
-    <div class="page-header-actions">
-        <div class="filter-buttons">
-            <a href="{{ url_for('admin_users', role='all') }}" class="filter-btn {% if role_filter == 'all' %}active{% endif %}">All</a>
-            <a href="{{ url_for('admin_users', role='student') }}" class="filter-btn {% if role_filter == 'student' %}active{% endif %}">Students</a>
-            <a href="{{ url_for('admin_users', role='coordinator') }}" class="filter-btn {% if role_filter == 'coordinator' %}active{% endif %}">Coordinators</a>
-            <a href="{{ url_for('admin_users', role='admin') }}" class="filter-btn {% if role_filter == 'admin' %}active{% endif %}">Admins</a>
+<div class="dashboard-card">
+    <div class="card-header">
+        <h3><i class="fas fa-users"></i> Users</h3>
+        <a href="{{ url_for('admin_new_user') }}" class="btn btn-primary"><i class="fas fa-plus"></i> Add User</a>
+    </div>
+    <div class="card-body">
+        {% if users %}
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Student ID</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+                <tbody>
+                    {% for u in users %}
+                    <tr>
+                        <td>{{ u.full_name }}{% if u.id == 1 %} <span class="status-badge" style="background:#6c757d;color:#fff;font-size:0.65rem;">System Admin</span>{% endif %}</td>
+                        <td>{{ u.email }}</td>
+                        <td><span class="status-badge">{{ u.role }}</span></td>
+                        <td>{{ u.student_number or '-' }}</td>
+                        <td><span class="status-badge status-{% if u.is_active %}active{% else %}inactive{% endif %}">{{ 'Active' if u.is_active else 'Inactive' }}</span></td>
+                        <td>{{ u.created_at|ph_date }}</td>
+                        <td>
+                            {% if u.id == 1 and current_user.id != 1 %}
+                            <span class="text-muted" title="System Admin cannot be edited"><i class="fas fa-lock"></i></span>
+                            {% else %}
+                            <a href="{{ url_for('admin_edit_user', uid=u.id) }}" class="btn btn-sm btn-outline"><i class="fas fa-edit"></i></a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
-        <a href="{{ url_for('admin_new_user') }}" class="btn btn-primary">
-            <i class="fas fa-user-plus"></i> Add User
-        </a>
+        {% else %}
+        <div class="empty-state"><i class="fas fa-users"></i><h4>No users found</h4></div>
+        {% endif %}
     </div>
-    
-    {% if users %}
-    <div class="table-container">
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>User</th>
-                    <th>Email</th>
-                    <th>Role</th>
-                    <th>Status</th>
-                    <th>Joined</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for user in users %}
-                <tr>
-                    <td>
-                        <div class="user-cell">
-                            <div class="avatar-sm">{{ user.first_name[0] }}{{ user.last_name[0] }}</div>
-                            <strong>{{ user.full_name }}</strong>
-                        </div>
-                    </td>
-                    <td>{{ user.email }}</td>
-                    <td>
-                        <span class="role-badge role-{{ user.role }}">{{ user.role|title }}</span>
-                    </td>
-                    <td>
-                        {% if user.is_active %}
-                        <span class="status-badge status-active">Active</span>
-                        {% else %}
-                        <span class="status-badge status-rejected">Inactive</span>
-                        {% endif %}
-                    </td>
-                    <td>{{ user.created_at.strftime('%b %d, %Y') }}</td>
-                    <td>
-                        <a href="{{ url_for('admin_edit_user', user_id=user.id) }}" class="btn btn-sm btn-outline">
-                            <i class="fas fa-edit"></i>
-                        </a>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% else %}
-    <div class="empty-state">
-        <i class="fas fa-users"></i>
-        <h3>No Users Found</h3>
-        <p>No users match your filter criteria.</p>
-    </div>
-    {% endif %}
 </div>
 {% endblock %}

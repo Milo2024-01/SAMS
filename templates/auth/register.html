@@ -55,19 +55,19 @@
                     <div class="input-group">
                         <i class="fas fa-lock"></i>
                         <input type="password" id="password" name="password" required placeholder="Create password" minlength="8">
-                        <button type="button" class="password-toggle" onclick="togglePassword('password')">
+                        <button type="button" class="password-toggle">
                             <i class="fas fa-eye"></i>
                         </button>
                     </div>
                     <span class="form-hint">At least 8 characters</span>
                 </div>
-                
+
                 <div class="form-group">
                     <label for="confirm_password">Confirm Password</label>
                     <div class="input-group">
                         <i class="fas fa-lock"></i>
                         <input type="password" id="confirm_password" name="confirm_password" required placeholder="Confirm password">
-                        <button type="button" class="password-toggle" onclick="togglePassword('confirm_password')">
+                        <button type="button" class="password-toggle">
                             <i class="fas fa-eye"></i>
                         </button>
                     </div>
@@ -94,21 +94,6 @@
 </div>
 
 <script>
-function togglePassword(inputId) {
-    const input = document.getElementById(inputId);
-    const icon = input.parentElement.querySelector('.password-toggle i');
-    
-    if (input.type === 'password') {
-        input.type = 'text';
-        icon.classList.remove('fa-eye');
-        icon.classList.add('fa-eye-slash');
-    } else {
-        input.type = 'password';
-        icon.classList.remove('fa-eye-slash');
-        icon.classList.add('fa-eye');
-    }
-}
-
 // Password match validation
 document.getElementById('registerForm').addEventListener('submit', function(e) {
     const password = document.getElementById('password').value;

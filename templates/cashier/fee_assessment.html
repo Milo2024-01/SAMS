@@ -1,344 +1,170 @@
 {% extends "base.html" %}
-
-{% block title %}Fee Assessment - Cashier{% endblock %}
-{% block page_title %}Fee Assessment{% endblock %}
+{% block title %}Fee Assessment{% endblock %}
+{% block page_title %}Fee Assessment - {{ application.reference_number }}{% endblock %}
 
 {% block content %}
-<div class="assessment-page">
-    <div class="page-grid">
-        <!-- Scholar Information -->
-        <div class="info-column">
-            <div class="form-card">
-                <div class="card-header">
-                    <h3><i class="fas fa-user-graduate"></i> Scholar Information</h3>
-                </div>
-                
-                <div class="scholar-info">
-                    <div class="info-item">
-                        <label>Name</label>
-                        <span>{{ application.applicant.full_name }}</span>
-                    </div>
-                    <div class="info-item">
-                        <label>Reference #</label>
-                        <span class="ref-number">{{ application.reference_number }}</span>
-                    </div>
-                    <div class="info-item">
-                        <label>Scholarship</label>
-                        <span>{{ application.scholarship.name }}</span>
-                    </div>
-                    <div class="info-item">
-                        <label>Type</label>
-                        <span>{{ application.scholarship.scholarship_type | replace('_', ' ') | title }}</span>
-                    </div>
-                    <div class="info-item">
-                        <label>Course</label>
-                        <span>{{ application.course or '-' }}</span>
-                    </div>
-                    <div class="info-item">
-                        <label>Year Level</label>
-                        <span>{{ application.year_level or '-' }}</span>
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Approval Details -->
-            <div class="form-card">
-                <div class="card-header">
-                    <h3><i class="fas fa-check-circle"></i> Approval Details</h3>
-                </div>
-                
-                <div class="approval-info">
-                    <div class="info-item">
-                        <label>Approved Coverage</label>
-                        <span class="coverage-highlight">{{ application.approved_coverage or application.recommended_coverage }}%</span>
-                    </div>
-                    <div class="info-item">
-                        <label>Approved By</label>
-                        <span>{{ application.campus_director.full_name if application.campus_director else '-' }}</span>
-                    </div>
-                    <div class="info-item">
-                        <label>Approved Date</label>
-                        <span>{{ application.campus_director_approved_at.strftime('%b %d, %Y') if application.campus_director_approved_at else '-' }}</span>
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Contract Status -->
-            <div class="form-card">
-                <div class="card-header">
-                    <h3><i class="fas fa-file-contract"></i> Contract Status</h3>
-                </div>
-                
-                <div class="contract-status">
-                    {% if application.contract_signed_at %}
-                    <div class="status-item success">
-                        <i class="fas fa-check-circle"></i>
-                        <div>
-                            <strong>Contract Signed</strong>
-                            <span>{{ application.contract_signed_at.strftime('%b %d, %Y') }}</span>
-                        </div>
-                    </div>
-                    {% else %}
-                    <div class="status-item warning">
-                        <i class="fas fa-exclamation-triangle"></i>
-                        <div>
-                            <strong>Contract Pending</strong>
-                            <span>Waiting for student signature</span>
-                        </div>
-                    </div>
-                    {% endif %}
-                    
-                    {% if application.orientation_completed_at %}
-                    <div class="status-item success">
-                        <i class="fas fa-check-circle"></i>
-                        <div>
-                            <strong>Orientation Completed</strong>
-                            <span>{{ application.orientation_completed_at.strftime('%b %d, %Y') }}</span>
-                        </div>
-                    </div>
-                    {% endif %}
+<div class="row">
+    <div class="col-md-8">
+        <!-- Student & Scholarship Info -->
+        <div class="dashboard-card">
+            <div class="card-header"><h3><i class="fas fa-user-graduate"></i> Student & Scholarship Info</h3></div>
+            <div class="card-body">
+                <div class="detail-grid">
+                    <div class="detail-item"><span class="detail-label">Student Name</span><span class="detail-value">{{ application.applicant.full_name }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Student ID</span><span class="detail-value">{{ application.applicant.student_number or 'N/A' }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Email</span><span class="detail-value">{{ application.applicant.email }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Scholarship</span><span class="detail-value">{{ application.scholarship.name }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Type</span><span class="detail-value">{{ application.scholarship.scholarship_type }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Coverage</span><span class="detail-value"><strong>{{ application.coverage_percentage or application.scholarship.coverage_percentage }}%</strong></span></div>
+                    <div class="detail-item"><span class="detail-label">Status</span><span class="detail-value"><span class="status-badge status-{{ application.status }}">{{ application.status_label }}</span></span></div>
                 </div>
             </div>
         </div>
-        
-        <!-- Fee Assessment Form -->
-        <div class="form-column">
-            <div class="form-card">
-                <div class="card-header">
-                    <h3><i class="fas fa-calculator"></i> Fee Assessment (Steps 20-21)</h3>
+
+        <!-- Approval Chain -->
+        <div class="dashboard-card mt-3">
+            <div class="card-header"><h3><i class="fas fa-route"></i> Approval Chain</h3></div>
+            <div class="card-body">
+                {% if application.marketing_endorser %}
+                <div class="mb-3" style="border-left:3px solid #17a2b8;padding-left:1rem;">
+                    <strong><i class="fas fa-bullhorn"></i> Marketing</strong>: {{ application.marketing_endorser.full_name }}
+                    {% if application.marketing_endorsed_at %} — {{ application.marketing_endorsed_at|ph_date }}{% endif %}
                 </div>
-                
-                <form method="POST" action="{{ url_for('cashier_fee_assessment', application_id=application.id) }}">
-                    <!-- Fee Breakdown -->
-                    <div class="fee-breakdown">
-                        <h4>Fee Breakdown</h4>
-                        
-                        <div class="fee-item">
-                            <label for="tuition_fee">Tuition Fee</label>
-                            <div class="fee-input">
-                                <span class="currency">₱</span>
-                                <input type="number" id="tuition_fee" name="tuition_fee" 
-                                       value="{{ application.scholarship.tuition_fee or 25000 }}" 
-                                       step="0.01" required>
-                            </div>
-                        </div>
-                        
-                        <div class="fee-item">
-                            <label for="misc_fee">Miscellaneous Fees</label>
-                            <div class="fee-input">
-                                <span class="currency">₱</span>
-                                <input type="number" id="misc_fee" name="misc_fee" 
-                                       value="5000" step="0.01">
-                            </div>
-                        </div>
-                        
-                        <div class="fee-item">
-                            <label for="lab_fee">Laboratory Fees</label>
-                            <div class="fee-input">
-                                <span class="currency">₱</span>
-                                <input type="number" id="lab_fee" name="lab_fee" 
-                                       value="0" step="0.01">
-                            </div>
-                        </div>
-                        
-                        <div class="fee-item total">
-                            <label>Gross Total</label>
-                            <span id="gross_total">₱30,000.00</span>
-                        </div>
-                    </div>
-                    
-                    <!-- Discount Calculation -->
-                    <div class="discount-section">
-                        <h4>Scholarship Discount</h4>
-                        
-                        <div class="discount-calc">
-                            <div class="calc-row">
-                                <span>Coverage Percentage</span>
-                                <span class="coverage-badge">{{ application.approved_coverage or application.recommended_coverage }}%</span>
-                            </div>
-                            <div class="calc-row">
-                                <span>Discount on Tuition</span>
-                                <span id="tuition_discount" class="discount-value">-₱0.00</span>
-                            </div>
-                            <div class="calc-row total">
-                                <span>Net Amount Payable</span>
-                                <span id="net_amount" class="net-value">₱0.00</span>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <!-- Hidden field for discount amount -->
-                    <input type="hidden" id="discount_amount" name="discount_amount" value="0">
-                    
-                    <!-- Notes -->
+                {% endif %}
+                {% if application.registrar %}
+                <div class="mb-3" style="border-left:3px solid #28a745;padding-left:1rem;">
+                    <strong><i class="fas fa-university"></i> Registrar</strong>: {{ application.registrar.full_name }}
+                    {% if application.registrar_signature %}<br><img src="{{ url_for('uploaded_file', filename=application.registrar_signature) }}" alt="sig" style="max-width:150px;">{% endif %}
+                </div>
+                {% endif %}
+                {% if application.coordinator %}
+                <div class="mb-3" style="border-left:3px solid #ffc107;padding-left:1rem;">
+                    <strong><i class="fas fa-user-tie"></i> Coordinator</strong>: {{ application.coordinator.full_name }}
+                    {% if application.coordinator_signature %}<br><img src="{{ url_for('uploaded_file', filename=application.coordinator_signature) }}" alt="sig" style="max-width:150px;">{% endif %}
+                </div>
+                {% endif %}
+                {% if application.oic %}
+                <div class="mb-3" style="border-left:3px solid #6f42c1;padding-left:1rem;">
+                    <strong><i class="fas fa-stamp"></i> OIC/Admin</strong>: {{ application.oic.full_name }}
+                    {% if application.oic_signature %}<br><img src="{{ url_for('uploaded_file', filename=application.oic_signature) }}" alt="sig" style="max-width:150px;">{% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Assessment Panel -->
+    <div class="col-md-4">
+        {% if application.status == 'oic_approved' %}
+        <div class="dashboard-card">
+            <div class="card-header"><h3><i class="fas fa-calculator"></i> Fee Assessment</h3></div>
+            <div class="card-body">
+                <form method="POST" id="assessForm" enctype="multipart/form-data">
                     <div class="form-group">
-                        <label for="cashier_notes">Assessment Notes</label>
-                        <textarea id="cashier_notes" name="cashier_notes" rows="3" 
-                                  placeholder="Any notes about the assessment..."></textarea>
+                        <label for="fee_assessment_amount">Total Fee Amount (₱) <span class="required">*</span></label>
+                        <input type="number" name="fee_assessment_amount" id="fee_assessment_amount" class="form-control" step="0.01" min="0" required placeholder="e.g., 25000.00">
                     </div>
-                    
-                    <!-- Action Buttons -->
-                    <div class="form-actions">
-                        <a href="{{ url_for('cashier_dashboard') }}" class="btn btn-secondary">
-                            <i class="fas fa-arrow-left"></i> Back
-                        </a>
-                        <button type="submit" class="btn btn-success">
-                            <i class="fas fa-check"></i> Process Assessment
-                        </button>
+
+                    <div class="form-group">
+                        <label>Discount Applied</label>
+                        <div class="alert alert-info">
+                            <strong>{{ application.coverage_percentage or application.scholarship.coverage_percentage }}%</strong> coverage
+                        </div>
                     </div>
+
+                    <div class="form-group">
+                        <label for="notes">Assessment Notes</label>
+                        <textarea name="notes" id="notes" class="form-control" rows="3" placeholder="Fee breakdown notes..."></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label>E-Signature (Upload Image) <span class="required">*</span></label>
+                        <input type="file" name="signature_file" id="signatureFile" class="form-control" accept=".png,.jpg,.jpeg" onchange="previewSignature(this)">
+                        <small class="text-muted">Upload your signature image (PNG, JPG)</small>
+                        <div id="signaturePreview" style="margin-top:0.5rem;display:none;">
+                            <img id="sigPreviewImg" src="" alt="Signature Preview" style="max-height:100px;border:1px solid #ccc;border-radius:4px;">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-success btn-block">
+                        <i class="fas fa-check"></i> Complete Assessment
+                    </button>
                 </form>
+            </div>
+        </div>
+
+        {% elif application.status in ['cashier_assessed', 'active'] %}
+        <div class="dashboard-card">
+            <div class="card-header"><h3><i class="fas fa-receipt"></i> Assessment Complete</h3></div>
+            <div class="card-body">
+                <div class="detail-item"><span class="detail-label">Fee Amount</span><span class="detail-value">₱{{ '{:,.2f}'.format(application.fee_assessment_amount) if application.fee_assessment_amount else '-' }}</span></div>
+                <div class="detail-item mt-2"><span class="detail-label">Coverage</span><span class="detail-value">{{ application.coverage_percentage }}%</span></div>
+                {% if application.cashier_signature %}
+                <div class="mt-3"><strong>Your Signature:</strong><br><img src="{{ url_for('uploaded_file', filename=application.cashier_signature) }}" alt="sig" style="max-width:100%;border:1px solid #eee;border-radius:4px;margin-top:0.5rem;"></div>
+                {% endif %}
+
+                <button class="btn btn-primary btn-block mt-3" onclick="window.print()">
+                    <i class="fas fa-print"></i> Print Assessment
+                </button>
+            </div>
+        </div>
+
+        {% else %}
+        <div class="dashboard-card">
+            <div class="card-header"><h3><i class="fas fa-info-circle"></i> Status</h3></div>
+            <div class="card-body"><p>Status: <strong>{{ application.status_label }}</strong></p></div>
+        </div>
+        {% endif %}
+
+        <!-- Workflow History -->
+        <div class="dashboard-card mt-3">
+            <div class="card-header"><h3><i class="fas fa-history"></i> History</h3></div>
+            <div class="card-body">
+                {% for entry in history %}
+                <div style="border-left:3px solid var(--primary);padding-left:1rem;margin-bottom:1rem;">
+                    <strong>{{ entry.action }}</strong>
+                    <div class="text-muted small">{{ entry.performer.full_name }} — {{ entry.performed_at|ph_datetime }}</div>
+                    {% if entry.notes %}<p class="small mt-1">{{ entry.notes }}</p>{% endif %}
+                </div>
+                {% endfor %}
             </div>
         </div>
     </div>
 </div>
 
-<script>
-const coveragePercent = {{ application.approved_coverage or application.recommended_coverage or 0 }};
-
-function calculateFees() {
-    const tuition = parseFloat(document.getElementById('tuition_fee').value) || 0;
-    const misc = parseFloat(document.getElementById('misc_fee').value) || 0;
-    const lab = parseFloat(document.getElementById('lab_fee').value) || 0;
-    
-    const grossTotal = tuition + misc + lab;
-    const tuitionDiscount = tuition * (coveragePercent / 100);
-    const netAmount = grossTotal - tuitionDiscount;
-    
-    document.getElementById('gross_total').textContent = '₱' + grossTotal.toLocaleString('en-PH', {minimumFractionDigits: 2});
-    document.getElementById('tuition_discount').textContent = '-₱' + tuitionDiscount.toLocaleString('en-PH', {minimumFractionDigits: 2});
-    document.getElementById('net_amount').textContent = '₱' + netAmount.toLocaleString('en-PH', {minimumFractionDigits: 2});
-    document.getElementById('discount_amount').value = tuitionDiscount;
-}
-
-document.getElementById('tuition_fee').addEventListener('input', calculateFees);
-document.getElementById('misc_fee').addEventListener('input', calculateFees);
-document.getElementById('lab_fee').addEventListener('input', calculateFees);
-
-// Initial calculation
-calculateFees();
-</script>
-
+<!-- Print Styles -->
 <style>
-.page-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1.5rem;
-}
-@media (max-width: 1024px) {
-    .page-grid { grid-template-columns: 1fr; }
-}
-.scholar-info, .approval-info {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1rem;
-}
-.info-item label {
-    display: block;
-    font-size: 0.85rem;
-    color: var(--text-secondary);
-}
-.info-item span {
-    font-weight: 600;
-}
-.ref-number {
-    font-family: monospace;
-}
-.coverage-highlight {
-    font-size: 1.5rem;
-    color: var(--primary-color);
-}
-.contract-status {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-}
-.status-item {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    padding: 1rem;
-    border-radius: 8px;
-}
-.status-item.success {
-    background: #e8f5e9;
-}
-.status-item.success i { color: #43a047; font-size: 1.5rem; }
-.status-item.warning {
-    background: #fff3e0;
-}
-.status-item.warning i { color: #f57c00; font-size: 1.5rem; }
-.status-item div {
-    display: flex;
-    flex-direction: column;
-}
-.status-item span { font-size: 0.85rem; color: var(--text-secondary); }
-.fee-breakdown, .discount-section {
-    background: var(--background-color);
-    padding: 1.5rem;
-    border-radius: 8px;
-    margin-bottom: 1.5rem;
-}
-.fee-breakdown h4, .discount-section h4 {
-    margin: 0 0 1rem;
-}
-.fee-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 1rem;
-}
-.fee-item:last-child { margin-bottom: 0; }
-.fee-item.total {
-    padding-top: 1rem;
-    border-top: 2px solid #e0e0e0;
-    font-weight: 600;
-    font-size: 1.1rem;
-}
-.fee-input {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-}
-.fee-input .currency {
-    color: var(--text-secondary);
-}
-.fee-input input {
-    width: 150px;
-    text-align: right;
-    padding: 0.5rem;
-    border: 1px solid #ddd;
-    border-radius: 4px;
-}
-.discount-calc {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-}
-.calc-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-}
-.calc-row.total {
-    padding-top: 1rem;
-    border-top: 2px solid #e0e0e0;
-    font-weight: 600;
-    font-size: 1.1rem;
-}
-.coverage-badge {
-    background: var(--primary-light);
-    color: var(--primary-color);
-    padding: 4px 12px;
-    border-radius: 4px;
-    font-weight: 600;
-}
-.discount-value {
-    color: #2e7d32;
-    font-weight: 600;
-}
-.net-value {
-    color: var(--primary-color);
-    font-size: 1.25rem;
+@media print {
+    .sidebar, .header, .btn, form, .filter-group { display: none !important; }
+    .main-content { margin-left: 0 !important; padding: 0 !important; }
+    .dashboard-card { box-shadow: none !important; border: 1px solid #ddd !important; }
+    .col-md-4 .dashboard-card:not(:first-child) { display: none !important; }
 }
 </style>
+
+<script>
+function previewSignature(input) {
+    const preview = document.getElementById('signaturePreview');
+    const img = document.getElementById('sigPreviewImg');
+    if (input.files && input.files[0]) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            img.src = e.target.result;
+            preview.style.display = 'block';
+        };
+        reader.readAsDataURL(input.files[0]);
+    } else {
+        preview.style.display = 'none';
+    }
+}
+
+document.getElementById('assessForm').addEventListener('submit', function(e) {
+    const fileInput = document.getElementById('signatureFile');
+    if (!fileInput.files || !fileInput.files[0]) {
+        e.preventDefault();
+        alert('Please upload your e-signature image.');
+        return false;
+    }
+});
+</script>
 {% endblock %}

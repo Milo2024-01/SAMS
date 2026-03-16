@@ -28,7 +28,7 @@
                 <div class="input-group">
                     <i class="fas fa-lock"></i>
                     <input type="password" id="password" name="password" required placeholder="Enter your password">
-                    <button type="button" class="password-toggle" onclick="togglePassword('password')">
+                    <button type="button" class="password-toggle">
                         <i class="fas fa-eye"></i>
                     </button>
                 </div>
@@ -40,7 +40,7 @@
                     <span class="checkmark"></span>
                     Remember me
                 </label>
-                <a href="#" class="forgot-password">Forgot password?</a>
+                <a href="javascript:void(0)" class="forgot-password" onclick="openForgotPasswordModal()">Forgot password?</a>
             </div>
             
             <button type="submit" class="btn btn-primary btn-block btn-lg">
@@ -51,38 +51,139 @@
         <div class="auth-footer">
             <p>Don't have an account? <a href="{{ url_for('register') }}">Create one</a></p>
         </div>
-        
+          
         <!-- Demo Credentials -->
         <div class="demo-credentials">
             <h4><i class="fas fa-info-circle"></i> Demo Accounts</h4>
             <div class="credential-list">
                 <div class="credential-item">
-                    <span class="role">Admin:</span>
+                    <span class="role">admin:</span>
                     <code>admin@sams.edu.ph / admin123</code>
+                </div>
+
+
+                <div class="credential-item">
+                    <span class="role">Marketing:</span>
+                    <code>marketing@sams.edu.ph / password123</code>
+                </div>
+                <div class="credential-item">
+                    <span class="role">Registrar:</span>
+                    <code>registrar@sams.edu.ph / password123</code>
                 </div>
                 <div class="credential-item">
                     <span class="role">Coordinator:</span>
-                    <code>coordinator@sams.edu.ph / coord123</code>
+                    <code>coordinator@sams.edu.ph / password123</code>
                 </div>
-            </div>
-        </div>
+                <div class="credential-item">
+                    <span class="role">OIC:</span>
+                    <code>oic@sams.edu.ph / password123</code>
+                </div>
+                <div class="credential-item">
+                    <span class="role">Cashier:</span>
+                    <code>cashier@sams.edu.ph / password123</code>
+                </div>
+            </div> 
+        </div> 
     </div>
 </div>
 
 <script>
-function togglePassword(inputId) {
-    const input = document.getElementById(inputId);
-    const icon = input.parentElement.querySelector('.password-toggle i');
-    
-    if (input.type === 'password') {
-        input.type = 'text';
-        icon.classList.remove('fa-eye');
-        icon.classList.add('fa-eye-slash');
-    } else {
-        input.type = 'password';
-        icon.classList.remove('fa-eye-slash');
-        icon.classList.add('fa-eye');
+function openForgotPasswordModal() {
+    document.getElementById('forgotPasswordModal').style.display = 'flex';
+}
+
+function closeForgotPasswordModal() {
+    document.getElementById('forgotPasswordModal').style.display = 'none';
+}
+
+window.onclick = function(event) {
+    const modal = document.getElementById('forgotPasswordModal');
+    if (event.target === modal) {
+        modal.style.display = 'none';
     }
 }
 </script>
+
+<!-- Forgot Password Modal -->
+<div id="forgotPasswordModal" class="modal-overlay" style="display:none;">
+    <div class="modal-content" style="max-width:450px;">
+        <div class="modal-header">
+            <h3><i class="fas fa-key"></i> Forgot Password</h3>
+            <button type="button" class="modal-close" onclick="closeForgotPasswordModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p class="text-muted mb-3">Enter your email address and we'll notify the administrator to reset your password.</p>
+            <form method="POST" action="{{ url_for('forgot_password') }}">
+                <div class="form-group">
+                    <label for="forgot_email">Email Address</label>
+                    <div class="input-group">
+                        <i class="fas fa-envelope"></i>
+                        <input type="email" id="forgot_email" name="email" required placeholder="Enter your registered email">
+                    </div>
+                </div>
+                <div class="form-actions" style="margin-top:1.5rem;">
+                    <button type="button" class="btn btn-secondary" onclick="closeForgotPasswordModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-paper-plane"></i> Submit Request
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<style>
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,0.5);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+}
+.modal-content {
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+    width: 90%;
+    animation: modalSlideIn 0.3s ease;
+}
+@keyframes modalSlideIn {
+    from { opacity: 0; transform: translateY(-20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1.25rem 1.5rem;
+    border-bottom: 1px solid #eee;
+}
+.modal-header h3 {
+    margin: 0;
+    font-size: 1.25rem;
+    color: var(--primary);
+}
+.modal-close {
+    background: none;
+    border: none;
+    font-size: 1.5rem;
+    cursor: pointer;
+    color: #999;
+    line-height: 1;
+}
+.modal-close:hover { color: #333; }
+.modal-body {
+    padding: 1.5rem;
+}
+.form-actions {
+    display: flex;
+    gap: 0.75rem;
+    justify-content: flex-end;
+}
+</style>
 {% endblock %}

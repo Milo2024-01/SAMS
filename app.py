@@ -1,53 +1,100 @@
 """
 Scholarship Application Management System (SAMS)
-Main Flask Application
-Based on Section 3.2 Scholarship Types, Eligibility, Coverage and Requirements
-and Section 4.0 Procedure and Responsibilities
+Roles: student, marketing, registrar, coordinator, admin (OIC), cashier
+Workflow: Student → Marketing endorses → Registrar verifies docs (e-sig) →
+          Coordinator schedules interview & approves discount (e-sig) →
+          Admin/OIC confirms (e-sig) → Cashier prints assessment (e-sig)
 """
 import os
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
-from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, send_from_directory
-from flask_login import LoginManager, login_user, logout_user, login_required, current_user
+from flask import (Flask, render_template, request, redirect, url_for,
+                   flash, jsonify, send_from_directory)
+from flask_login import (LoginManager, login_user, logout_user,
+                         login_required, current_user)
 from werkzeug.utils import secure_filename
 
 from models import (
-    db, User, Scholarship, Application, Document, Interview, 
-    ComplianceRecord, Notification, ActivityLog, SystemSetting,
-    WorkflowHistory, StudentAssistanceLog, EndorsementForm, ScholarshipContract,
-    SCHOLARSHIP_TYPES, COVERAGE_LEVELS, REQUIRED_DOCUMENTS, APPLICATION_STAGES
+    db, User, Scholarship, Application, Document, Notification,
+    ActivityLog, SystemSetting, WorkflowHistory, ScholarshipType,
+    PasswordResetRequest,
+    SCHOLARSHIP_TYPES, SCHOLARSHIP_RULES, REQUIRED_DOCUMENTS, 
+    CONTINUING_STUDENT_DOCUMENTS, APPLICATION_STAGES
 )
 
-# Initialize Flask app
+# ── Flask setup ─────────────────────────────────────────────────────────────
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'your-secret-key-change-in-production'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///sams.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-app.config['UPLOAD_FOLDER'] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'uploads')
-app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max file size
+app.config['UPLOAD_FOLDER'] = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), 'static', 'uploads')
+app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
 
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'pdf', 'doc', 'docx'}
 
-# Initialize extensions
 db.init_app(app)
 login_manager = LoginManager()
 login_manager.init_app(app)
 login_manager.login_view = 'login'
 login_manager.login_message_category = 'info'
 
+# Philippine timezone (UTC+8)
+PH_TIMEZONE = timezone(timedelta(hours=8))
+
+
+@app.template_filter('ph_datetime')
+def ph_datetime_filter(dt, fmt='%b %d, %Y %I:%M %p'):
+    """Convert UTC datetime to Philippine time and format it."""
+    if dt is None:
+        return '-'
+    # Assume stored datetime is UTC, convert to PH time
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    ph_dt = dt.astimezone(PH_TIMEZONE)
+    return ph_dt.strftime(fmt)
+
+
+@app.template_filter('ph_date')
+def ph_date_filter(dt, fmt='%b %d, %Y'):
+    """Convert UTC datetime to Philippine date."""
+    if dt is None:
+        return '-'
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    ph_dt = dt.astimezone(PH_TIMEZONE)
+    return ph_dt.strftime(fmt)
+
+
 @login_manager.user_loader
 def load_user(user_id):
     return User.query.get(int(user_id))
 
-# Helper functions
+
+# ── Helpers ─────────────────────────────────────────────────────────────────
+
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
+
+def save_signature_file(file):
+    """Save uploaded signature file and return the filename."""
+    if not file or not file.filename:
+        return None
+    ext = file.filename.rsplit('.', 1)[1].lower() if '.' in file.filename else 'png'
+    if ext not in ['png', 'jpg', 'jpeg']:
+        return None
+    filename = f"sig_{uuid.uuid4()}.{ext}"
+    fpath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+    os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+    file.save(fpath)
+    return filename
+
+
 def role_required(*roles):
-    """Decorator to restrict access based on user role"""
     def decorator(f):
         @wraps(f)
         def decorated_function(*args, **kwargs):
@@ -60,13 +107,11 @@ def role_required(*roles):
         return decorated_function
     return decorator
 
+
 def log_activity(action, entity_type=None, entity_id=None, details=None):
-    """Log user activity"""
     log = ActivityLog(
         user_id=current_user.id if current_user.is_authenticated else None,
-        action=action,
-        entity_type=entity_type,
-        entity_id=entity_id,
+        action=action, entity_type=entity_type, entity_id=entity_id,
         details=json.dumps(details) if details else None,
         ip_address=request.remote_addr,
         user_agent=request.user_agent.string[:500] if request.user_agent.string else None
@@ -74,301 +119,218 @@ def log_activity(action, entity_type=None, entity_id=None, details=None):
     db.session.add(log)
     db.session.commit()
 
+
 def create_notification(user_id, title, message, notification_type='info', link=None):
-    """Create a notification for a user"""
-    notification = Notification(
-        user_id=user_id,
-        title=title,
-        message=message,
-        notification_type=notification_type,
-        link=link
-    )
-    db.session.add(notification)
+    n = Notification(user_id=user_id, title=title, message=message,
+                     notification_type=notification_type, link=link)
+    db.session.add(n)
     db.session.commit()
 
-def log_workflow_change(application, from_stage, to_stage, action, notes=None):
-    """Log workflow stage changes"""
-    history = WorkflowHistory(
-        application_id=application.id,
-        from_stage=from_stage,
-        to_stage=to_stage,
-        action=action,
-        notes=notes,
+
+def log_workflow(application, from_stage, to_stage, action, notes=None):
+    h = WorkflowHistory(
+        application_id=application.id, from_stage=from_stage,
+        to_stage=to_stage, action=action, notes=notes,
         performed_by=current_user.id if current_user.is_authenticated else None
     )
-    db.session.add(history)
+    db.session.add(h)
+
 
 def get_required_documents(scholarship_type, applicant_type='new'):
-    """Get required documents based on scholarship type and applicant status"""
-    # Handle partnership types
-    base_type = scholarship_type
+    """Return required document list for a scholarship type.
+    For continuing students, only gradeslip is required."""
+    if applicant_type == 'continuing':
+        return CONTINUING_STUDENT_DOCUMENTS
     if scholarship_type.startswith('partnership_'):
-        base_type = 'partnership'
-    
-    docs = REQUIRED_DOCUMENTS.get(base_type, [])
-    
-    # Filter based on applicant type (new/continuing)
-    filtered_docs = []
-    for doc in docs:
-        condition = doc.get('condition')
-        if condition is None:
-            filtered_docs.append(doc)
-        elif condition == applicant_type:
-            filtered_docs.append(doc)
-    
-    return filtered_docs
+        return REQUIRED_DOCUMENTS.get('partnership', [])
+    return REQUIRED_DOCUMENTS.get(scholarship_type, [])
 
-def determine_coverage_level(scholarship, application):
-    """Determine coverage level based on scholarship type and applicant data"""
-    scholarship_type = scholarship.scholarship_type
-    levels = COVERAGE_LEVELS.get(scholarship_type, {})
-    
-    if scholarship_type == 'merit':
-        if application.honors_status == 'highest_honors':
-            return 'highest_honors', 100
-        elif application.honors_status == 'high_honors':
-            return 'high_honors', 50
-    
-    elif scholarship_type == 'academic':
-        if application.gpa and application.lowest_grade:
-            if application.gpa <= 1.25 and application.lowest_grade <= 1.50:
-                return 'level_1', 100
-            elif application.gpa <= 1.50 and application.lowest_grade <= 1.75:
-                return 'level_2', 50
-            elif application.gpa <= 1.75 and application.lowest_grade <= 2.00:
-                return 'level_3', 20
-    
-    elif scholarship_type == 'financial_assistance_indigent':
-        return 'standard', 50
-    
-    elif scholarship_type == 'financial_assistance_working':
-        if application.monthly_income:
-            if application.monthly_income <= 17500:
-                return 'level_1', 50
-            elif 20000 <= application.monthly_income <= 22499:
-                return 'level_2', 40
-            elif 22500 <= application.monthly_income <= 25000:
-                return 'level_3', 30
-    
-    elif scholarship_type == 'partnership_lgu':
-        return 'standard', 50
-    
-    elif scholarship_type in ['partnership_afp', 'partnership_nbi', 'partnership_pnp']:
-        # MOU/MOA based - return custom percentage if set
-        if scholarship.custom_percentage:
-            return 'mou_based', scholarship.custom_percentage
-        return 'mou_based', None
-    
-    elif scholarship_type == 'promotional':
-        if scholarship.custom_percentage:
-            return 'campaign_based', scholarship.custom_percentage
-        return 'campaign_based', None
-    
-    return None, None
 
-def simulate_ocr(document_type):
-    """Simulate OCR extraction based on document type"""
-    ocr_data = {
-        'id': {
-            'full_name': 'Juan Dela Cruz',
-            'date_of_birth': '2000-01-15',
-            'address': '123 Main St, Manila, Philippines'
-        },
-        'grades': {
-            'student_name': 'Juan Dela Cruz',
-            'school_name': 'University of the Philippines',
-            'gpa': '1.50',
-            'semester': '1st Semester 2024-2025',
-            'course': 'BS Computer Science',
-            'year_level': '3rd Year'
-        },
-        'income_cert': {
-            'family_name': 'Dela Cruz',
-            'annual_income': '250000',
-            'household_size': '5'
-        }
-    }
-    return ocr_data.get(document_type, {})
+def notify_role(role, title, message, ntype='info', link=None):
+    """Send notification to all active users with a given role."""
+    users = User.query.filter_by(role=role, is_active=True).all()
+    for u in users:
+        create_notification(u.id, title, message, ntype, link)
 
-# ==================== PUBLIC ROUTES ====================
+
+# ── PUBLIC ROUTES ───────────────────────────────────────────────────────────
 
 @app.route('/')
 def index():
-    """Landing page"""
     if current_user.is_authenticated:
         return redirect(url_for('dashboard'))
-    
-    # Get active scholarships for display
     scholarships = Scholarship.query.filter_by(is_active=True).limit(6).all()
     return render_template('index.html', scholarships=scholarships)
 
-# ==================== AUTHENTICATION ROUTES ====================
+
+# ── AUTH ────────────────────────────────────────────────────────────────────
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
-    """User registration"""
     if current_user.is_authenticated:
         return redirect(url_for('dashboard'))
-    
     if request.method == 'POST':
         email = request.form.get('email')
         password = request.form.get('password')
-        confirm_password = request.form.get('confirm_password')
+        confirm = request.form.get('confirm_password')
         first_name = request.form.get('first_name')
         last_name = request.form.get('last_name')
         phone = request.form.get('phone')
-        
-        # Validation
+
         if User.query.filter_by(email=email).first():
             flash('Email already registered.', 'error')
             return redirect(url_for('register'))
-        
-        if password != confirm_password:
+        if password != confirm:
             flash('Passwords do not match.', 'error')
             return redirect(url_for('register'))
-        
         if len(password) < 8:
             flash('Password must be at least 8 characters.', 'error')
             return redirect(url_for('register'))
-        
-        # Create user
-        user = User(
-            email=email,
-            first_name=first_name,
-            last_name=last_name,
-            phone=phone,
-            role='student',
-            is_verified=True  # Auto-verify for demo; implement email verification in production
-        )
+
+        user = User(email=email, first_name=first_name, last_name=last_name,
+                     phone=phone, role='student', is_verified=True)
         user.set_password(password)
-        
         db.session.add(user)
         db.session.commit()
-        
-        log_activity('user_registered', 'user', user.id, {'email': email})
-        
         flash('Registration successful! Please login.', 'success')
         return redirect(url_for('login'))
-    
     return render_template('auth/register.html')
+
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
-    """User login"""
     if current_user.is_authenticated:
         return redirect(url_for('dashboard'))
-    
     if request.method == 'POST':
         email = request.form.get('email')
         password = request.form.get('password')
         remember = request.form.get('remember') == 'on'
-        
         user = User.query.filter_by(email=email).first()
-        
         if user and user.check_password(password):
             if not user.is_active:
                 flash('Your account has been deactivated.', 'error')
                 return redirect(url_for('login'))
-            
             login_user(user, remember=remember)
             log_activity('user_login', 'user', user.id)
-            
-            next_page = request.args.get('next')
-            if next_page:
-                return redirect(next_page)
-            return redirect(url_for('dashboard'))
-        
+            return redirect(request.args.get('next') or url_for('dashboard'))
         flash('Invalid email or password.', 'error')
-    
     return render_template('auth/login.html')
+
+
+@app.route('/forgot-password', methods=['POST'])
+def forgot_password():
+    """Handle forgot password request and notify admin."""
+    email = request.form.get('email', '').strip()
+    
+    if not email:
+        flash('Please enter your email address.', 'error')
+        return redirect(url_for('login'))
+    
+    # Check if user exists
+    user = User.query.filter_by(email=email).first()
+    
+    # Check for existing pending request
+    existing = PasswordResetRequest.query.filter_by(
+        email=email, status='pending'
+    ).first()
+    
+    if existing:
+        flash('A password reset request is already pending for this email. Please wait for the admin to process it.', 'info')
+        return redirect(url_for('login'))
+    
+    # Create password reset request
+    reset_request = PasswordResetRequest(
+        email=email,
+        user_id=user.id if user else None,
+        status='pending'
+    )
+    db.session.add(reset_request)
+    db.session.commit()
+    
+    # Notify all admins
+    notify_role('admin', 'Password Reset Request',
+                f'User with email "{email}" has requested a password reset.',
+                'warning', url_for('admin_password_requests'))
+    
+    flash('Your password reset request has been submitted. An administrator will contact you shortly.', 'success')
+    return redirect(url_for('login'))
+
 
 @app.route('/logout')
 @login_required
 def logout():
-    """User logout"""
     log_activity('user_logout', 'user', current_user.id)
     logout_user()
     flash('You have been logged out.', 'info')
     return redirect(url_for('index'))
 
-# ==================== DASHBOARD ROUTES ====================
+
+# ── DASHBOARD ROUTER ────────────────────────────────────────────────────────
 
 @app.route('/dashboard')
 @login_required
 def dashboard():
-    """Main dashboard - redirects based on role"""
-    role_routes = {
+    routes = {
         'admin': 'admin_dashboard',
+        'oic': 'oic_dashboard',
         'coordinator': 'coordinator_dashboard',
-        'admissions': 'admissions_dashboard',
+        'marketing': 'marketing_dashboard',
         'registrar': 'registrar_dashboard',
-        'campus_director': 'campus_director_dashboard',
         'cashier': 'cashier_dashboard',
-        'student': 'student_dashboard'
+        'student': 'student_dashboard',
     }
-    route = role_routes.get(current_user.role, 'student_dashboard')
-    return redirect(url_for(route))
+    return redirect(url_for(routes.get(current_user.role, 'student_dashboard')))
 
-# ==================== STUDENT ROUTES ====================
+
+# ═══════════════════════════════════════════════════════════════════════════
+# STUDENT ROUTES
+# ═══════════════════════════════════════════════════════════════════════════
 
 @app.route('/student/dashboard')
 @login_required
 @role_required('student')
 def student_dashboard():
-    """Student dashboard"""
     applications = Application.query.filter_by(student_id=current_user.id).all()
-    available_scholarships = Scholarship.query.filter_by(is_active=True).all()
-    notifications = Notification.query.filter_by(user_id=current_user.id, is_read=False).order_by(Notification.created_at.desc()).limit(5).all()
-    
-    # Get upcoming interviews
-    upcoming_interviews = Interview.query.join(Application).filter(
-        Application.student_id == current_user.id,
-        Interview.status.in_(['scheduled', 'confirmed']),
-        Interview.scheduled_date >= datetime.utcnow()
-    ).all()
-    
+    available = Scholarship.query.filter_by(is_active=True).all()
+    notifications = Notification.query.filter_by(
+        user_id=current_user.id, is_read=False
+    ).order_by(Notification.created_at.desc()).limit(5).all()
     return render_template('student/dashboard.html',
-        applications=applications,
-        available_scholarships=available_scholarships,
-        notifications=notifications,
-        upcoming_interviews=upcoming_interviews
-    )
+                           applications=applications,
+                           available_scholarships=available,
+                           notifications=notifications)
+
 
 @app.route('/student/scholarships')
 @login_required
 @role_required('student')
 def student_scholarships():
-    """Browse available scholarships"""
     scholarships = Scholarship.query.filter_by(is_active=True).all()
-    return render_template('student/scholarships.html', 
-        scholarships=scholarships,
-        scholarship_types=SCHOLARSHIP_TYPES,
-        coverage_levels=COVERAGE_LEVELS
-    )
+    return render_template('student/scholarships.html',
+                           scholarships=scholarships,
+                           scholarship_types=SCHOLARSHIP_TYPES,
+                           scholarship_rules=SCHOLARSHIP_RULES)
+
 
 @app.route('/student/apply/<int:scholarship_id>', methods=['GET', 'POST'])
 @login_required
 @role_required('student')
 def student_apply(scholarship_id):
-    """Apply for a scholarship - Step 1-4 of Section 4.0 Procedure"""
     scholarship = Scholarship.query.get_or_404(scholarship_id)
     
-    # Check if already applied
-    existing = Application.query.filter_by(
-        student_id=current_user.id, 
-        scholarship_id=scholarship_id
+    # Check if student already has an active/pending application (rejected applications don't count)
+    rejected_statuses = ['registrar_rejected', 'coordinator_rejected', 'oic_rejected', 'terminated']
+    existing_app = Application.query.filter(
+        Application.student_id == current_user.id,
+        ~Application.status.in_(rejected_statuses)
     ).first()
-    
-    if existing:
-        flash('You have already applied for this scholarship.', 'warning')
-        return redirect(url_for('student_application_detail', application_id=existing.id))
-    
-    # Get required documents for this scholarship type
-    applicant_type = request.form.get('applicant_type', 'new')
-    required_docs = get_required_documents(scholarship.scholarship_type, applicant_type)
-    
+    if existing_app:
+        flash('You already have an active application. You can apply for another scholarship once your current application is completed or rejected.', 'warning')
+        return redirect(url_for('student_application_detail', application_id=existing_app.id))
+
+    required_docs = get_required_documents(scholarship.scholarship_type)
+
     if request.method == 'POST':
-        # Create application with reference number
         application = Application(
             student_id=current_user.id,
             scholarship_id=scholarship_id,
@@ -378,2178 +340,1413 @@ def student_apply(scholarship_id):
             school_name=request.form.get('school_name'),
             course=request.form.get('course'),
             year_level=request.form.get('year_level'),
-            honors_status=request.form.get('honors_status'),
             monthly_income=request.form.get('monthly_income', type=float),
             family_income=request.form.get('family_income', type=float),
-            is_indigent=request.form.get('is_indigent') == 'on',
-            is_working_student=request.form.get('is_working_student') == 'on',
             job_title=request.form.get('job_title'),
             employer_name=request.form.get('employer_name'),
-            agency_affiliation=request.form.get('agency_affiliation'),
-            is_dependent=request.form.get('is_dependent') == 'on',
             essay=request.form.get('essay'),
             special_circumstances=request.form.get('special_circumstances'),
-            status='draft',
-            current_stage='draft'
+            status='draft', current_stage='draft'
         )
-        
         application.generate_reference_number()
-        
-        # Determine coverage level
-        coverage_level, coverage_percentage = determine_coverage_level(scholarship, application)
-        application.coverage_level = coverage_level
-        application.coverage_percentage = coverage_percentage
-        
         db.session.add(application)
         db.session.commit()
-        
         log_activity('application_created', 'application', application.id)
-        
         flash('Application draft saved. Please upload required documents.', 'success')
         return redirect(url_for('student_upload_documents', application_id=application.id))
-    
-    return render_template('student/apply.html', 
-        scholarship=scholarship,
-        scholarship_types=SCHOLARSHIP_TYPES,
-        coverage_levels=COVERAGE_LEVELS.get(scholarship.scholarship_type, {}),
-        required_documents=required_docs
-    )
+
+    return render_template('student/apply.html',
+                           scholarship=scholarship,
+                           required_documents=required_docs,
+                           scholarship_rules=SCHOLARSHIP_RULES)
+
 
 @app.route('/student/application/<int:application_id>/upload', methods=['GET', 'POST'])
 @login_required
 @role_required('student')
 def student_upload_documents(application_id):
-    """Upload documents for an application - based on policy required documents"""
     application = Application.query.get_or_404(application_id)
-    
     if application.student_id != current_user.id:
         flash('Access denied.', 'error')
         return redirect(url_for('student_dashboard'))
-    
-    # Get required documents for this scholarship type
-    required_docs = get_required_documents(
-        application.scholarship.scholarship_type, 
-        application.applicant_type
-    )
-    
+
+    required_docs = get_required_documents(application.scholarship.scholarship_type, application.applicant_type)
+
     if request.method == 'POST':
         document_type = request.form.get('document_type')
         document_label = request.form.get('document_label', '')
         file = request.files.get('document')
-        
         if file and allowed_file(file.filename):
             filename = secure_filename(file.filename)
-            unique_filename = f"{uuid.uuid4()}_{filename}"
-            file_path = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
-            file.save(file_path)
-            
-            # Simulate OCR extraction
-            ocr_data = simulate_ocr(document_type)
-            
-            document = Document(
-                user_id=current_user.id,
-                application_id=application_id,
-                document_type=document_type,
-                document_label=document_label,
-                filename=unique_filename,
-                original_filename=filename,
-                file_path=file_path,
-                file_size=os.path.getsize(file_path),
-                mime_type=file.content_type,
-                ocr_processed=True,
-                ocr_extracted_fields=json.dumps(ocr_data),
-                ocr_confidence=0.95
+            unique_fn = f"{uuid.uuid4()}_{filename}"
+            fpath = os.path.join(app.config['UPLOAD_FOLDER'], unique_fn)
+            os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+            file.save(fpath)
+            doc = Document(
+                user_id=current_user.id, application_id=application_id,
+                document_type=document_type, document_label=document_label,
+                filename=unique_fn, original_filename=filename,
+                file_path=fpath, file_size=os.path.getsize(fpath),
+                mime_type=file.content_type
             )
-            
-            db.session.add(document)
+            db.session.add(doc)
             db.session.commit()
-            
-            log_activity('document_uploaded', 'document', document.id)
-            
-            flash(f'Document uploaded successfully. OCR data extracted.', 'success')
+            flash('Document uploaded successfully.', 'success')
             return redirect(url_for('student_upload_documents', application_id=application_id))
         else:
             flash('Invalid file type.', 'error')
-    
+
     documents = Document.query.filter_by(application_id=application_id).all()
     uploaded_types = [d.document_type for d in documents]
-    
-    # Check which required documents are still missing
-    missing_docs = [d for d in required_docs if d['type'] not in uploaded_types and d['required']]
-    
-    return render_template('student/upload_documents.html', 
-        application=application, 
-        documents=documents,
-        required_documents=required_docs,
-        missing_documents=missing_docs,
-        uploaded_types=uploaded_types
-    )
+    missing = [d for d in required_docs if d['type'] not in uploaded_types and d['required']]
 
-@app.route('/student/application/<int:application_id>/review-ocr', methods=['GET', 'POST'])
+    return render_template('student/upload_documents.html',
+                           application=application, documents=documents,
+                           required_documents=required_docs,
+                           missing_documents=missing, uploaded_types=uploaded_types)
+
+
+@app.route('/student/document/<int:document_id>/delete', methods=['POST'])
 @login_required
 @role_required('student')
-def student_review_ocr(application_id):
-    """Review and confirm OCR-extracted data"""
-    application = Application.query.get_or_404(application_id)
+def student_delete_document(document_id):
+    document = Document.query.get_or_404(document_id)
+    application = Application.query.get_or_404(document.application_id)
     
+    # Verify ownership and draft status
     if application.student_id != current_user.id:
         flash('Access denied.', 'error')
         return redirect(url_for('student_dashboard'))
     
-    documents = Document.query.filter_by(application_id=application_id).all()
+    if application.status != 'draft':
+        flash('Cannot delete documents after application is submitted.', 'error')
+        return redirect(url_for('student_application_detail', application_id=application.id))
     
-    # Collect all OCR data
-    ocr_data = {}
-    for doc in documents:
-        if doc.ocr_extracted_fields:
-            ocr_data[doc.document_type] = json.loads(doc.ocr_extracted_fields)
+    # Delete the file from disk
+    try:
+        if os.path.exists(document.file_path):
+            os.remove(document.file_path)
+    except Exception:
+        pass  # File may not exist, continue anyway
     
-    if request.method == 'POST':
-        # Update application with confirmed OCR data
-        if request.form.get('gpa'):
-            application.gpa = float(request.form.get('gpa'))
-        if request.form.get('school_name'):
-            application.school_name = request.form.get('school_name')
-        if request.form.get('course'):
-            application.course = request.form.get('course')
-        if request.form.get('year_level'):
-            application.year_level = request.form.get('year_level')
-        if request.form.get('family_income'):
-            application.family_income = float(request.form.get('family_income'))
-        
-        application.ocr_verified = True
-        application.ocr_extracted_data = json.dumps(ocr_data)
-        
-        db.session.commit()
-        
-        flash('OCR data confirmed.', 'success')
-        return redirect(url_for('student_application_detail', application_id=application_id))
+    # Delete from database
+    application_id = document.application_id
+    db.session.delete(document)
+    db.session.commit()
     
-    return render_template('student/review_ocr.html', 
-        application=application, 
-        ocr_data=ocr_data,
-        documents=documents
-    )
+    flash('Document deleted successfully.', 'success')
+    return redirect(url_for('student_upload_documents', application_id=application_id))
+
 
 @app.route('/student/application/<int:application_id>')
 @login_required
 @role_required('student')
 def student_application_detail(application_id):
-    """View application details"""
     application = Application.query.get_or_404(application_id)
-    
     if application.student_id != current_user.id:
         flash('Access denied.', 'error')
         return redirect(url_for('student_dashboard'))
-    
-    return render_template('student/application_detail.html', application=application)
+    history = WorkflowHistory.query.filter_by(
+        application_id=application_id).order_by(WorkflowHistory.performed_at).all()
+    return render_template('student/application_detail.html',
+                           application=application, workflow_history=history)
+
+
+@app.route('/student/application/<int:application_id>/upload-signed-agreement', methods=['POST'])
+@login_required
+@role_required('student')
+def student_upload_signed_agreement(application_id):
+    application = Application.query.get_or_404(application_id)
+    if application.student_id != current_user.id:
+        flash('Access denied.', 'error')
+        return redirect(url_for('student_dashboard'))
+    if application.status != 'agreement_sent':
+        flash('No agreement is pending your signature.', 'warning')
+        return redirect(url_for('student_application_detail', application_id=application_id))
+
+    signed_file = request.files.get('signed_agreement_file')
+    if not signed_file or not signed_file.filename:
+        flash('Please select a file to upload.', 'warning')
+        return redirect(url_for('student_application_detail', application_id=application_id))
+
+    filename = f"{uuid.uuid4()}_{secure_filename(signed_file.filename)}"
+    fpath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+    os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+    signed_file.save(fpath)
+    application.signed_agreement_file = filename
+    application.signed_agreement_uploaded_at = datetime.utcnow()
+    log_workflow(application, 'agreement_sent', 'agreement_sent', 'Student uploaded signed agreement', '')
+    notify_role(
+        'coordinator', 'Signed Agreement Uploaded',
+        f'{application.applicant.full_name} uploaded the signed agreement for {application.reference_number}. Please review and approve.',
+        'info', url_for('coordinator_review', application_id=application.id)
+    )
+    db.session.commit()
+    flash('Signed agreement uploaded successfully. The coordinator will review it shortly.', 'success')
+    return redirect(url_for('student_application_detail', application_id=application_id))
+
 
 @app.route('/student/application/<int:application_id>/submit', methods=['POST'])
 @login_required
 @role_required('student')
 def student_submit_application(application_id):
-    """Submit application for review - Step 3 of Section 4.0 Procedure"""
     application = Application.query.get_or_404(application_id)
-    
     if application.student_id != current_user.id:
         flash('Access denied.', 'error')
         return redirect(url_for('student_dashboard'))
-    
-    if application.status not in ['draft']:
-        flash('Application has already been submitted.', 'warning')
+    if application.status != 'draft':
+        flash('Application already submitted.', 'warning')
         return redirect(url_for('student_application_detail', application_id=application_id))
-    
-    # Check if all required documents are uploaded
-    required_docs = get_required_documents(
-        application.scholarship.scholarship_type,
-        application.applicant_type
-    )
+
+    # Check required docs (pass applicant_type for continuing students)
+    required_docs = get_required_documents(application.scholarship.scholarship_type, application.applicant_type)
     documents = Document.query.filter_by(application_id=application_id).all()
     uploaded_types = [d.document_type for d in documents]
-    
-    missing_required = [d for d in required_docs if d['required'] and d['type'] not in uploaded_types]
-    
-    if missing_required:
-        missing_labels = [d['label'] for d in missing_required]
-        flash(f'Please upload all required documents: {", ".join(missing_labels)}', 'error')
+    missing = [d for d in required_docs if d['required'] and d['type'] not in uploaded_types]
+    if missing:
+        flash(f'Please upload all required documents first.', 'error')
         return redirect(url_for('student_upload_documents', application_id=application_id))
-    
-    # Update status - submitted to Admissions (Step 3)
-    old_status = application.status
+
+    old = application.status
     application.status = 'submitted'
     application.current_stage = 'submitted'
     application.submitted_at = datetime.utcnow()
-    
-    # Log workflow change
-    log_workflow_change(application, old_status, 'submitted', 'Application submitted by student')
-    
+    log_workflow(application, old, 'submitted', 'Application submitted by student')
     db.session.commit()
-    
     log_activity('application_submitted', 'application', application.id)
-    
-    # Notify Admissions staff (Step 5-7)
-    admissions_staff = User.query.filter_by(role='admissions', is_active=True).all()
-    for staff in admissions_staff:
-        create_notification(
-            staff.id,
-            'New Application Submitted',
-            f'{current_user.full_name} submitted an application for {application.scholarship.name} (Ref: {application.reference_number})',
-            'info',
-            url_for('admissions_review_application', application_id=application.id)
-        )
-    
-    flash('Application submitted successfully! It will be reviewed by Admissions.', 'success')
+
+    # Notify marketing staff
+    notify_role('marketing', 'New Application Submitted',
+                f'{current_user.full_name} submitted an application for {application.scholarship.name} (Ref: {application.reference_number})',
+                'info', url_for('marketing_review', application_id=application.id))
+
+    flash('Application submitted! Marketing staff will review it.', 'success')
     return redirect(url_for('student_application_detail', application_id=application_id))
 
-@app.route('/student/interview/<int:interview_id>/confirm', methods=['POST'])
-@login_required
-@role_required('student')
-def student_confirm_interview(interview_id):
-    """Confirm interview attendance"""
-    interview = Interview.query.get_or_404(interview_id)
-    
-    if interview.application.student_id != current_user.id:
-        flash('Access denied.', 'error')
-        return redirect(url_for('student_dashboard'))
-    
-    interview.student_confirmed = True
-    interview.confirmed_at = datetime.utcnow()
-    interview.status = 'confirmed'
-    
-    db.session.commit()
-    
-    log_activity('interview_confirmed', 'interview', interview.id)
-    
-    flash('Interview confirmed!', 'success')
-    return redirect(url_for('student_dashboard'))
 
-@app.route('/student/application/<int:application_id>/sign', methods=['GET', 'POST'])
+# ═══════════════════════════════════════════════════════════════════════════
+# MARKETING STAFF ROUTES
+# ═══════════════════════════════════════════════════════════════════════════
+
+@app.route('/marketing/dashboard')
 @login_required
-@role_required('student')
-def student_sign_agreement(application_id):
-    """Sign scholarship agreement"""
+@role_required('marketing')
+def marketing_dashboard():
+    pending = Application.query.filter_by(status='submitted').count()
+    endorsed = Application.query.filter_by(status='marketing_endorsed').count()
+    # Count all submitted applications (exclude drafts)
+    total = Application.query.filter(Application.status != 'draft').count()
+    recent = Application.query.filter(
+        Application.status.in_(['submitted', 'marketing_endorsed'])
+    ).order_by(Application.submitted_at.desc()).limit(10).all()
+    return render_template('marketing/dashboard.html',
+                           pending=pending, endorsed=endorsed,
+                           total=total, recent=recent)
+
+
+@app.route('/marketing/endorsees')
+@login_required
+@role_required('marketing')
+def marketing_endorsees():
+    status_filter = request.args.get('status', 'all')
+    query = Application.query
+    if status_filter == 'submitted':
+        query = query.filter_by(status='submitted')
+    elif status_filter == 'endorsed':
+        query = query.filter_by(status='marketing_endorsed')
+    elif status_filter != 'all':
+        query = query.filter_by(status=status_filter)
+    applications = query.order_by(Application.submitted_at.desc()).all()
+    return render_template('marketing/endorsees.html',
+                           applications=applications, status_filter=status_filter)
+
+
+@app.route('/marketing/application/<int:application_id>', methods=['GET', 'POST'])
+@login_required
+@role_required('marketing')
+def marketing_review(application_id):
     application = Application.query.get_or_404(application_id)
-    
-    if application.student_id != current_user.id:
-        flash('Access denied.', 'error')
-        return redirect(url_for('student_dashboard'))
-    
-    if application.status != 'approved':
-        flash('Application must be approved before signing.', 'warning')
-        return redirect(url_for('student_application_detail', application_id=application_id))
-    
+    documents = Document.query.filter_by(application_id=application_id).all()
+
     if request.method == 'POST':
-        signature_data = request.form.get('signature_data')
-        
-        if not signature_data:
-            flash('Please provide your signature.', 'error')
-            return redirect(url_for('student_sign_agreement', application_id=application_id))
-        
-        application.signature_data = signature_data
-        application.signed_at = datetime.utcnow()
-        application.agreement_accepted = True
-        application.status = 'active'
-        
-        # Update scholarship slots
-        application.scholarship.slots_filled += 1
-        
+        action = request.form.get('action')
+        notes = request.form.get('notes', '')
+        old = application.status
+
+        if action == 'endorse':
+            application.marketing_endorser_id = current_user.id
+            application.marketing_endorsed_at = datetime.utcnow()
+            application.marketing_notes = notes
+            application.status = 'marketing_endorsed'
+            application.current_stage = 'marketing_endorsed'
+            log_workflow(application, old, 'marketing_endorsed',
+                         'Endorsed by Marketing staff', notes)
+
+            # Notify registrar
+            notify_role('registrar', 'Application Endorsed for Verification',
+                        f'Application {application.reference_number} endorsed by Marketing. Please verify documents.',
+                        'info', url_for('registrar_review', application_id=application.id))
+
+            create_notification(application.student_id, 'Application Endorsed',
+                                'Your application has been endorsed by Marketing and forwarded for document verification.',
+                                'success', url_for('student_application_detail', application_id=application.id))
+            flash('Application endorsed and forwarded to Registrar.', 'success')
+
+        elif action == 'return':
+            application.status = 'draft'
+            application.current_stage = 'draft'
+            application.marketing_notes = notes
+            log_workflow(application, old, 'draft', 'Returned to applicant by Marketing', notes)
+            create_notification(application.student_id, 'Application Returned',
+                                f'Your application needs revision: {notes}',
+                                'warning', url_for('student_application_detail', application_id=application.id))
+            flash('Application returned to applicant.', 'info')
+
         db.session.commit()
-        
-        log_activity('agreement_signed', 'application', application.id)
-        
-        flash('Agreement signed! You are now an active scholar.', 'success')
-        return redirect(url_for('student_application_detail', application_id=application_id))
-    
-    return render_template('student/sign_agreement.html', application=application)
+        return redirect(url_for('marketing_endorsees'))
 
-@app.route('/student/compliance')
+    return render_template('marketing/review.html',
+                           application=application, documents=documents)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# REGISTRAR ROUTES
+# ═══════════════════════════════════════════════════════════════════════════
+
+@app.route('/registrar/dashboard')
 @login_required
-@role_required('student')
-def student_compliance():
-    """View compliance requirements"""
-    active_applications = Application.query.filter_by(
-        student_id=current_user.id,
-        status='active'
-    ).all()
-    
-    compliance_records = ComplianceRecord.query.join(Application).filter(
-        Application.student_id == current_user.id
-    ).order_by(ComplianceRecord.created_at.desc()).all()
-    
-    return render_template('student/compliance.html',
-        active_applications=active_applications,
-        compliance_records=compliance_records
-    )
+@role_required('registrar')
+def registrar_dashboard():
+    pending = Application.query.filter_by(current_stage='marketing_endorsed').count()
+    verified_today = Application.query.filter(
+        Application.registrar_verified_at >= datetime.utcnow().replace(hour=0, minute=0)
+    ).count()
+    pending_apps = Application.query.filter_by(
+        current_stage='marketing_endorsed'
+    ).order_by(Application.submitted_at.desc()).all()
+    all_apps = Application.query.filter(
+        Application.status != 'draft'
+    ).order_by(Application.submitted_at.desc()).all()
+    return render_template('registrar/dashboard.html',
+                           pending=pending, verified_today=verified_today,
+                           pending_applications=pending_apps, all_applications=all_apps)
 
-# ==================== COORDINATOR ROUTES ====================
+
+@app.route('/registrar/applications')
+@login_required
+@role_required('registrar')
+def registrar_applications():
+    applications = Application.query.filter(
+        Application.status != 'draft'
+    ).order_by(Application.submitted_at.desc()).all()
+    return render_template('registrar/applications.html', applications=applications)
+
+
+@app.route('/registrar/application/<int:application_id>', methods=['GET', 'POST'])
+@login_required
+@role_required('registrar')
+def registrar_review(application_id):
+    application = Application.query.get_or_404(application_id)
+    documents = Document.query.filter_by(application_id=application_id).all()
+    
+    # Check document verification status
+    all_verified = all(doc.is_verified for doc in documents) if documents else False
+    any_rejected = any(doc.is_rejected for doc in documents) if documents else False
+    pending_count = sum(1 for doc in documents if not doc.is_verified and not doc.is_rejected)
+
+    if request.method == 'POST':
+        action = request.form.get('action')
+        notes = request.form.get('notes', '')
+        signature_file = request.files.get('signature_file')
+        signature = save_signature_file(signature_file) if signature_file else ''
+        old = application.status
+
+        application.registrar_id = current_user.id
+        application.registrar_verified_at = datetime.utcnow()
+        application.registrar_notes = notes
+        application.registrar_signature = signature
+
+        if action == 'verify':
+            # Check if all documents are verified before approving
+            if not all_verified:
+                flash('Please verify all documents before approving the application.', 'error')
+                return redirect(url_for('registrar_review', application_id=application_id))
+            
+            application.registrar_approved = True
+            # If scholarship requires interview → coordinator for interview
+            # If no interview → coordinator skips interview, goes straight to approve
+            if application.scholarship.requires_interview:
+                application.status = 'registrar_verified'
+                application.current_stage = 'registrar_verified'
+                log_workflow(application, old, 'registrar_verified',
+                             'Documents verified by Registrar (e-sig). Forwarded for interview.', notes)
+                notify_role('coordinator', 'Application Ready for Interview',
+                            f'Application {application.reference_number} documents verified. Please schedule interview.',
+                            'info', url_for('coordinator_review', application_id=application.id))
+            else:
+                # No interview needed – go directly to coordinator for discount approval
+                application.status = 'registrar_verified'
+                application.current_stage = 'registrar_verified'
+                log_workflow(application, old, 'registrar_verified',
+                             'Documents verified by Registrar (e-sig). No interview required.', notes)
+                notify_role('coordinator', 'Application Ready for Approval',
+                            f'Application {application.reference_number} documents verified. No interview needed – please approve discount.',
+                            'info', url_for('coordinator_review', application_id=application.id))
+
+            create_notification(application.student_id, 'Documents Verified',
+                                'Your documents have been verified by the Registrar.', 'success',
+                                url_for('student_application_detail', application_id=application.id))
+            flash('Documents verified (e-signed). Forwarded to Coordinator.', 'success')
+
+        elif action == 'reject':
+            application.registrar_approved = False
+            application.status = 'registrar_rejected'
+            application.current_stage = 'registrar_rejected'
+            log_workflow(application, old, 'registrar_rejected',
+                         'Documents rejected by Registrar', notes)
+            create_notification(application.student_id, 'Documents Not Approved',
+                                f'Your documents were not approved: {notes}', 'error',
+                                url_for('student_application_detail', application_id=application.id))
+            flash('Application rejected.', 'warning')
+
+        db.session.commit()
+        return redirect(url_for('registrar_applications'))
+
+    history = WorkflowHistory.query.filter_by(
+        application_id=application_id).order_by(WorkflowHistory.performed_at).all()
+    return render_template('registrar/review_application.html',
+                           application=application, documents=documents, history=history,
+                           all_verified=all_verified, any_rejected=any_rejected, 
+                           pending_count=pending_count)
+
+
+@app.route('/registrar/document/<int:document_id>/verify', methods=['POST'])
+@login_required
+@role_required('registrar')
+def registrar_verify_document(document_id):
+    doc = Document.query.get_or_404(document_id)
+    doc.is_verified = True
+    doc.is_rejected = False
+    doc.verified_by = current_user.id
+    doc.verified_at = datetime.utcnow()
+    doc.verification_notes = request.form.get('notes', '')
+    db.session.commit()
+    return jsonify({'success': True, 'status': 'verified'})
+
+
+@app.route('/registrar/document/<int:document_id>/reject', methods=['POST'])
+@login_required
+@role_required('registrar')
+def registrar_reject_document(document_id):
+    doc = Document.query.get_or_404(document_id)
+    doc.is_rejected = True
+    doc.is_verified = False
+    doc.verified_by = current_user.id
+    doc.rejected_at = datetime.utcnow()
+    doc.rejection_notes = request.form.get('notes', '')
+    db.session.commit()
+    return jsonify({'success': True, 'status': 'rejected'})
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# COORDINATOR ROUTES  (interview + discount approval)
+# ═══════════════════════════════════════════════════════════════════════════
 
 @app.route('/coordinator/dashboard')
 @login_required
 @role_required('coordinator')
 def coordinator_dashboard():
-    """Coordinator dashboard"""
-    pending_applications = Application.query.filter_by(status='submitted').count()
-    for_interview = Application.query.filter_by(status='for_interview').count()
-    approved_this_month = Application.query.filter(
-        Application.status == 'approved',
-        Application.approved_at >= datetime.utcnow().replace(day=1)
-    ).count()
-    
-    recent_applications = Application.query.filter(
-        Application.status.in_(['submitted', 'under_review'])
+    verified = Application.query.filter_by(current_stage='registrar_verified').count()
+    for_interview = Application.query.filter_by(current_stage='for_interview').count()
+    interview_done = Application.query.filter_by(current_stage='interview_done').count()
+    # Count ALL approved by coordinator (including those that moved to OIC/Cashier/Active)
+    approved = Application.query.filter_by(coordinator_approved=True).count()
+    recent = Application.query.filter(
+        Application.current_stage.in_([
+            'registrar_verified', 'for_interview', 'interview_done', 'coordinator_approved'
+        ])
     ).order_by(Application.submitted_at.desc()).limit(10).all()
-    
-    upcoming_interviews = Interview.query.filter(
-        Interview.status.in_(['scheduled', 'confirmed']),
-        Interview.scheduled_date >= datetime.utcnow()
-    ).order_by(Interview.scheduled_date).limit(5).all()
-    
+    stats = {
+        'pending': verified + for_interview + interview_done,
+        'for_interview': for_interview,
+        'approved': approved,
+        'total': verified + for_interview + interview_done + approved
+    }
     return render_template('coordinator/dashboard.html',
-        pending_applications=pending_applications,
-        for_interview=for_interview,
-        approved_this_month=approved_this_month,
-        recent_applications=recent_applications,
-        upcoming_interviews=upcoming_interviews
-    )
+                           stats=stats, pending_apps=recent)
+
 
 @app.route('/coordinator/applications')
 @login_required
 @role_required('coordinator')
 def coordinator_applications():
-    """List all applications"""
     status_filter = request.args.get('status', 'all')
-    
-    query = Application.query
+    query = Application.query.filter(Application.status != 'draft')
     if status_filter != 'all':
-        query = query.filter_by(status=status_filter)
-    
+        query = query.filter_by(current_stage=status_filter)
     applications = query.order_by(Application.submitted_at.desc()).all()
-    
-    return render_template('coordinator/applications.html', 
-        applications=applications,
-        status_filter=status_filter
-    )
+    return render_template('coordinator/applications.html',
+                           applications=applications, status_filter=status_filter)
 
-@app.route('/coordinator/application/<int:application_id>')
+
+@app.route('/coordinator/application/<int:application_id>', methods=['GET', 'POST'])
 @login_required
 @role_required('coordinator')
-def coordinator_review_application(application_id):
-    """Review application details"""
+def coordinator_review(application_id):
     application = Application.query.get_or_404(application_id)
     documents = Document.query.filter_by(application_id=application_id).all()
-    
-    return render_template('coordinator/review_application.html',
-        application=application,
-        documents=documents
-    )
+    history = WorkflowHistory.query.filter_by(
+        application_id=application_id).order_by(WorkflowHistory.performed_at).all()
 
-@app.route('/coordinator/application/<int:application_id>/verify-document/<int:document_id>', methods=['POST'])
-@login_required
-@role_required('coordinator')
-def coordinator_verify_document(application_id, document_id):
-    """Verify a document"""
-    document = Document.query.get_or_404(document_id)
-    
-    document.is_verified = True
-    document.verified_by = current_user.id
-    document.verified_at = datetime.utcnow()
-    document.verification_notes = request.form.get('notes')
-    
-    db.session.commit()
-    
-    log_activity('document_verified', 'document', document.id)
-    
-    flash('Document verified.', 'success')
-    return redirect(url_for('coordinator_review_application', application_id=application_id))
-
-@app.route('/coordinator/application/<int:application_id>/decision', methods=['POST'])
-@login_required
-@role_required('coordinator')
-def coordinator_application_decision(application_id):
-    """Make decision on application"""
-    application = Application.query.get_or_404(application_id)
-    decision = request.form.get('decision')
-    notes = request.form.get('notes')
-    
-    application.reviewed_by = current_user.id
-    application.review_notes = notes
-    application.review_date = datetime.utcnow()
-    
-    if decision == 'approve':
-        application.status = 'approved'
-        application.approved_at = datetime.utcnow()
-        notification_msg = f'Congratulations! Your application for {application.scholarship.name} has been approved.'
-        notification_type = 'success'
-    elif decision == 'reject':
-        application.status = 'rejected'
-        notification_msg = f'Your application for {application.scholarship.name} has been rejected.'
-        notification_type = 'error'
-    elif decision == 'interview':
-        application.status = 'for_interview'
-        notification_msg = f'You have been scheduled for an interview for {application.scholarship.name}.'
-        notification_type = 'info'
-    else:
-        application.status = 'under_review'
-        notification_msg = f'Your application for {application.scholarship.name} is under review.'
-        notification_type = 'info'
-    
-    db.session.commit()
-    
-    # Notify student
-    create_notification(
-        application.student_id,
-        'Application Status Update',
-        notification_msg,
-        notification_type,
-        url_for('student_application_detail', application_id=application.id)
-    )
-    
-    log_activity('application_decision', 'application', application.id, {'decision': decision})
-    
-    flash(f'Application {decision}d successfully.', 'success')
-    return redirect(url_for('coordinator_applications'))
-
-@app.route('/coordinator/application/<int:application_id>/schedule-interview', methods=['GET', 'POST'])
-@login_required
-@role_required('coordinator')
-def coordinator_schedule_interview(application_id):
-    """Schedule interview for applicant"""
-    application = Application.query.get_or_404(application_id)
-    
-    if request.method == 'POST':
-        scheduled_date = datetime.strptime(
-            f"{request.form.get('date')} {request.form.get('time')}", 
-            '%Y-%m-%d %H:%M'
-        )
-        
-        interview = Interview(
-            application_id=application_id,
-            scheduled_date=scheduled_date,
-            scheduled_by=current_user.id,
-            location=request.form.get('location'),
-            meeting_link=request.form.get('meeting_link'),
-            status='scheduled'
-        )
-        
-        db.session.add(interview)
-        db.session.commit()
-        
-        # Notify student
-        create_notification(
-            application.student_id,
-            'Interview Scheduled',
-            f'Your interview for {application.scholarship.name} is scheduled for {scheduled_date.strftime("%B %d, %Y at %I:%M %p")}',
-            'info',
-            url_for('student_dashboard')
-        )
-        
-        log_activity('interview_scheduled', 'interview', interview.id)
-        
-        flash('Interview scheduled successfully.', 'success')
-        return redirect(url_for('coordinator_review_application', application_id=application_id))
-    
-    return render_template('coordinator/schedule_interview.html', application=application)
-
-@app.route('/coordinator/interview/<int:interview_id>/complete', methods=['POST'])
-@login_required
-@role_required('coordinator')
-def coordinator_complete_interview(interview_id):
-    """Record interview results"""
-    interview = Interview.query.get_or_404(interview_id)
-    
-    interview.status = 'completed'
-    interview.interview_score = request.form.get('score', type=float)
-    interview.interview_notes = request.form.get('notes')
-    interview.interviewer_id = current_user.id
-    interview.completed_at = datetime.utcnow()
-    
-    db.session.commit()
-    
-    log_activity('interview_completed', 'interview', interview.id)
-    
-    flash('Interview results recorded.', 'success')
-    return redirect(url_for('coordinator_review_application', application_id=interview.application_id))
-
-@app.route('/coordinator/scholars')
-@login_required
-@role_required('coordinator')
-def coordinator_scholars():
-    """View active scholars"""
-    scholars = Application.query.filter_by(status='active').all()
-    return render_template('coordinator/scholars.html', scholars=scholars)
-
-@app.route('/coordinator/contracts')
-@login_required
-@role_required('coordinator', 'admin')
-def coordinator_contracts():
-    """View applications pending contract preparation"""
-    pending_contracts = Application.query.filter(
-        Application.current_stage.in_(['approved', 'contract_pending', 'for_contract'])
-    ).order_by(Application.submitted_at.desc()).all()
-    return render_template('coordinator/contracts.html', applications=pending_contracts)
-
-@app.route('/coordinator/orientation')
-@login_required
-@role_required('coordinator', 'admin')
-def coordinator_orientation():
-    """Manage scholar orientation sessions"""
-    # Get scholars pending orientation
-    pending_orientation = Application.query.filter(
-        Application.current_stage.in_(['contract_signed', 'for_orientation'])
-    ).all()
-    
-    # Get recent orientations (scholars who completed orientation)
-    completed_orientation = Application.query.filter(
-        Application.orientation_completed == True
-    ).order_by(Application.orientation_date.desc()).limit(20).all()
-    
-    return render_template('coordinator/orientation.html',
-        pending_orientation=pending_orientation,
-        completed_orientation=completed_orientation
-    )
-
-# ==================== COORDINATOR CONTRACT & ORIENTATION ROUTES (Step 17-18, 24-28) ====================
-
-@app.route('/coordinator/application/<int:application_id>/prepare-contract', methods=['GET', 'POST'])
-@login_required
-@role_required('coordinator', 'admin')
-def coordinator_prepare_contract(application_id):
-    """Prepare Scholarship Contract (Step 17)"""
-    application = Application.query.get_or_404(application_id)
-    
-    if request.method == 'POST':
-        # Create contract
-        contract = ScholarshipContract.query.filter_by(application_id=application_id).first()
-        if not contract:
-            contract = ScholarshipContract(application_id=application_id)
-        
-        contract.contract_number = f"SC-{datetime.utcnow().strftime('%Y%m%d')}-{application.id:04d}"
-        contract.coverage_percentage = application.coverage_percentage or request.form.get('coverage_percentage', type=float)
-        contract.coverage_description = request.form.get('coverage_description')
-        contract.assistance_hours_per_term = application.scholarship.student_assistance_hours or 50
-        contract.grade_requirements = request.form.get('grade_requirements')
-        contract.other_duties = request.form.get('other_duties')
-        contract.max_residency_description = request.form.get('max_residency')
-        contract.effective_date = datetime.strptime(request.form.get('effective_date'), '%Y-%m-%d').date() if request.form.get('effective_date') else None
-        contract.coordinator_id = current_user.id
-        
-        db.session.add(contract)
-        
-        application.coordinator_id = current_user.id
-        application.contract_prepared_date = datetime.utcnow()
-        application.current_stage = 'awaiting_signature'
-        
-        log_workflow_change(application, 'contract_preparation', 'awaiting_signature',
-            'Scholarship contract prepared by Coordinator')
-        
-        create_notification(
-            application.student_id,
-            'Scholarship Contract Ready',
-            'Your scholarship contract is ready. Please review and sign.',
-            'info',
-            url_for('student_sign_agreement', application_id=application.id)
-        )
-        
-        db.session.commit()
-        flash('Contract prepared. Student notified to review and sign.', 'success')
-        return redirect(url_for('coordinator_dashboard'))
-    
-    return render_template('coordinator/prepare_contract.html', 
-        application=application,
-        coverage_levels=COVERAGE_LEVELS.get(application.scholarship.scholarship_type, {})
-    )
-
-@app.route('/coordinator/scholar/<int:application_id>/orientation', methods=['GET', 'POST'])
-@login_required
-@role_required('coordinator', 'admin')
-def coordinator_scholar_orientation(application_id):
-    """Conduct scholar orientation and assign tasks (Step 25-26)"""
-    application = Application.query.get_or_404(application_id)
-    contract = ScholarshipContract.query.filter_by(application_id=application_id).first()
-    
-    if request.method == 'POST':
-        # Record orientation
-        compliance_record = ComplianceRecord(
-            application_id=application_id,
-            period=request.form.get('period'),
-            record_type='orientation',
-            assistance_hours_required=application.scholarship.student_assistance_hours or 50,
-            assigned_tasks=request.form.get('assigned_tasks'),
-            status='pending',
-            notes=f'Orientation conducted on {datetime.utcnow().strftime("%Y-%m-%d")}',
-            reviewed_by=current_user.id,
-            reviewed_at=datetime.utcnow()
-        )
-        
-        db.session.add(compliance_record)
-        db.session.commit()
-        
-        create_notification(
-            application.student_id,
-            'Scholar Orientation Complete',
-            'Your orientation has been completed. Please review your assigned tasks and compliance requirements.',
-            'info',
-            url_for('student_compliance')
-        )
-        
-        flash('Orientation recorded. Tasks assigned to scholar.', 'success')
-        return redirect(url_for('coordinator_scholars'))
-    
-    return render_template('coordinator/scholar_orientation.html',
-        application=application,
-        contract=contract
-    )
-
-@app.route('/coordinator/scholar/<int:application_id>/log-hours', methods=['POST'])
-@login_required
-@role_required('coordinator', 'admin')
-def coordinator_log_assistance_hours(application_id):
-    """Log student assistance work hours"""
-    application = Application.query.get_or_404(application_id)
-    
-    log = StudentAssistanceLog(
-        application_id=application_id,
-        date=datetime.strptime(request.form.get('date'), '%Y-%m-%d').date(),
-        hours_worked=request.form.get('hours', type=float),
-        task_description=request.form.get('task_description'),
-        supervisor_id=current_user.id,
-        verified=True,
-        verified_by=current_user.id,
-        verified_at=datetime.utcnow()
-    )
-    
-    db.session.add(log)
-    db.session.commit()
-    
-    flash('Assistance hours logged.', 'success')
-    return redirect(url_for('coordinator_scholar_compliance', application_id=application_id))
-
-@app.route('/coordinator/scholar/<int:application_id>/compliance', methods=['GET', 'POST'])
-@login_required
-@role_required('coordinator')
-def coordinator_scholar_compliance(application_id):
-    """Monitor scholar compliance (Step 27-28)"""
-    application = Application.query.get_or_404(application_id)
-    
-    if request.method == 'POST':
-        action = request.form.get('action')
-        
-        if action == 'add_compliance_record':
-            record = ComplianceRecord(
-                application_id=application_id,
-                period=request.form.get('period'),
-                record_type=request.form.get('record_type'),
-                current_gpa=request.form.get('current_gpa', type=float),
-                required_gpa=application.scholarship.renewal_min_gpa,
-                has_failing_grades=request.form.get('has_failing_grades') == 'on',
-                lowest_grade=request.form.get('lowest_grade', type=float),
-                assistance_hours_required=application.scholarship.student_assistance_hours or 50,
-                assistance_hours_completed=request.form.get('hours_completed', type=float) or 0,
-                clearance_form_submitted=request.form.get('clearance_submitted') == 'on',
-                behavioral_clearance=request.form.get('behavioral_clearance') == 'on',
-                status=request.form.get('status'),
-                notes=request.form.get('notes'),
-                reviewed_by=current_user.id,
-                reviewed_at=datetime.utcnow()
-            )
-            
-            # Check GPA compliance
-            if record.current_gpa and record.required_gpa:
-                record.gpa_met = record.current_gpa <= record.required_gpa
-            
-            # Check hours compliance
-            if record.assistance_hours_completed >= record.assistance_hours_required:
-                record.assistance_hours_met = True
-            else:
-                record.assistance_hours_met = False
-            
-            # Check if needs committee review (Step 28)
-            if record.status == 'violation' or record.has_failing_grades or not record.gpa_met:
-                record.requires_committee_review = True
-                record.committee_review_reason = 'non_compliant'
-            
-            db.session.add(record)
-            db.session.commit()
-            
-            # Notify student of compliance status
-            if record.status == 'violation':
-                create_notification(
-                    application.student_id,
-                    'Compliance Warning',
-                    'You have a compliance violation. Please review your scholarship status.',
-                    'warning',
-                    url_for('student_compliance')
-                )
-            
-            flash('Compliance record added.', 'success')
-        
-        elif action == 'report_to_committee':
-            # Report violation to Scholarship Committee (Step 28)
-            record_id = request.form.get('record_id', type=int)
-            record = ComplianceRecord.query.get_or_404(record_id)
-            record.requires_committee_review = True
-            record.committee_review_reason = request.form.get('reason')
-            db.session.commit()
-            
-            # Notify admins (acting as Scholarship Committee)
-            admins = User.query.filter_by(role='admin', is_active=True).all()
-            for admin in admins:
-                create_notification(
-                    admin.id,
-                    'Compliance Issue Reported',
-                    f'Application {application.reference_number} has a compliance issue requiring committee review.',
-                    'warning',
-                    url_for('admin_scholarship_committee_review', record_id=record.id)
-                )
-            
-            flash('Reported to Scholarship Committee for review.', 'info')
-        
-        return redirect(url_for('coordinator_scholar_compliance', application_id=application_id))
-    
-    compliance_records = ComplianceRecord.query.filter_by(
-        application_id=application_id
-    ).order_by(ComplianceRecord.created_at.desc()).all()
-    
-    assistance_logs = StudentAssistanceLog.query.filter_by(
-        application_id=application_id
-    ).order_by(StudentAssistanceLog.date.desc()).all()
-    
-    total_hours = sum(log.hours_worked for log in assistance_logs)
-    
-    return render_template('coordinator/scholar_compliance.html',
-        application=application,
-        compliance_records=compliance_records,
-        assistance_logs=assistance_logs,
-        total_hours=total_hours,
-        required_hours=application.scholarship.student_assistance_hours or 50
-    )
-
-@app.route('/coordinator/scholar/<int:application_id>/terminate', methods=['POST'])
-@login_required
-@role_required('coordinator')
-def coordinator_terminate_scholar(application_id):
-    """Terminate scholarship"""
-    application = Application.query.get_or_404(application_id)
-    
-    application.status = 'terminated'
-    application.review_notes = request.form.get('reason')
-    
-    db.session.commit()
-    
-    create_notification(
-        application.student_id,
-        'Scholarship Terminated',
-        f'Your scholarship for {application.scholarship.name} has been terminated.',
-        'error',
-        url_for('student_application_detail', application_id=application_id)
-    )
-    
-    log_activity('scholarship_terminated', 'application', application.id)
-    
-    flash('Scholarship terminated.', 'warning')
-    return redirect(url_for('coordinator_scholars'))
-
-# ==================== ADMISSIONS ROUTES (Step 5-7) ====================
-
-@app.route('/admissions/dashboard')
-@login_required
-@role_required('admissions', 'admin')
-def admissions_dashboard():
-    """Admissions dashboard - serves as primary contact for scholarship applicants"""
-    pending = Application.query.filter_by(status='submitted').count()
-    reviewed_today = Application.query.filter(
-        Application.admissions_review_date >= datetime.utcnow().replace(hour=0, minute=0)
-    ).count()
-    
-    recent_applications = Application.query.filter_by(
-        status='submitted'
-    ).order_by(Application.submitted_at.desc()).limit(10).all()
-    
-    return render_template('admissions/dashboard.html',
-        pending=pending,
-        reviewed_today=reviewed_today,
-        recent_applications=recent_applications,
-        scholarship_types=SCHOLARSHIP_TYPES
-    )
-
-@app.route('/admissions/applications')
-@login_required
-@role_required('admissions', 'admin')
-def admissions_applications():
-    """List applications for admissions review"""
-    status_filter = request.args.get('status', 'submitted')
-    
-    query = Application.query
-    if status_filter != 'all':
-        query = query.filter_by(status=status_filter)
-    
-    applications = query.order_by(Application.submitted_at.desc()).all()
-    
-    return render_template('admissions/applications.html',
-        applications=applications,
-        status_filter=status_filter,
-        scholarship_types=SCHOLARSHIP_TYPES
-    )
-
-@app.route('/admissions/application/<int:application_id>', methods=['GET', 'POST'])
-@login_required
-@role_required('admissions', 'admin')
-def admissions_review_application(application_id):
-    """Review application and ensure document completeness (Step 6)"""
-    application = Application.query.get_or_404(application_id)
-    documents = Document.query.filter_by(application_id=application_id).all()
-    
-    required_docs = get_required_documents(
-        application.scholarship.scholarship_type,
-        application.applicant_type
-    )
-    
     if request.method == 'POST':
         action = request.form.get('action')
         notes = request.form.get('notes', '')
-        
-        old_status = application.status
-        application.admissions_reviewer_id = current_user.id
-        application.admissions_review_date = datetime.utcnow()
-        application.admissions_notes = notes
-        
-        if action == 'forward_to_registrar':
-            # Documents complete - forward to School Registrar (Step 7)
-            application.admissions_complete = True
-            application.status = 'admissions_review'
-            application.current_stage = 'registrar_verification'
-            
-            log_workflow_change(application, old_status, 'registrar_verification', 
-                'Forwarded to Registrar for document verification', notes)
-            
-            # Notify Registrar
-            registrars = User.query.filter_by(role='registrar', is_active=True).all()
-            for reg in registrars:
-                create_notification(
-                    reg.id,
-                    'Application for Document Verification',
-                    f'Application {application.reference_number} needs document verification',
-                    'info',
-                    url_for('registrar_review_application', application_id=application.id)
-                )
-            
-            flash('Application forwarded to Registrar for document verification.', 'success')
-        
-        elif action == 'return_to_applicant':
-            # Documents incomplete - return to applicant
-            application.status = 'draft'
-            application.current_stage = 'draft'
-            
-            log_workflow_change(application, old_status, 'draft',
-                'Returned to applicant for document completion', notes)
-            
-            create_notification(
-                application.student_id,
-                'Application Returned',
-                f'Your application needs additional documents. Please check your application.',
-                'warning',
-                url_for('student_application_detail', application_id=application.id)
-            )
-            
-            flash('Application returned to applicant.', 'info')
-        
-        db.session.commit()
-        return redirect(url_for('admissions_applications'))
-    
-    return render_template('admissions/review_application.html',
-        application=application,
-        documents=documents,
-        required_documents=required_docs,
-        scholarship_types=SCHOLARSHIP_TYPES
-    )
+        old = application.current_stage
 
-# ==================== REGISTRAR ROUTES (Step 8-9) ====================
-
-@app.route('/registrar/dashboard')
-@login_required
-@role_required('registrar', 'admin')
-def registrar_dashboard():
-    """School Registrar dashboard - document verification"""
-    pending = Application.query.filter_by(current_stage='registrar_verification').count()
-    verified_today = Application.query.filter(
-        Application.registrar_review_date >= datetime.utcnow().replace(hour=0, minute=0)
-    ).count()
-    
-    pending_applications = Application.query.filter_by(
-        current_stage='registrar_verification'
-    ).order_by(Application.submitted_at.desc()).all()
-    
-    return render_template('registrar/dashboard.html',
-        pending=pending,
-        verified_today=verified_today,
-        pending_applications=pending_applications
-    )
-
-@app.route('/registrar/applications')
-@login_required
-@role_required('registrar', 'admin')
-def registrar_applications():
-    """List applications for registrar verification"""
-    applications = Application.query.filter(
-        Application.current_stage.in_(['registrar_verification', 'registrar_approved', 'registrar_rejected'])
-    ).order_by(Application.submitted_at.desc()).all()
-    
-    return render_template('registrar/applications.html', applications=applications)
-
-@app.route('/registrar/application/<int:application_id>', methods=['GET', 'POST'])
-@login_required
-@role_required('registrar', 'admin')
-def registrar_review_application(application_id):
-    """Review and verify document completeness and authenticity (Step 8-9)"""
-    application = Application.query.get_or_404(application_id)
-    documents = Document.query.filter_by(application_id=application_id).all()
-    
-    if request.method == 'POST':
-        action = request.form.get('action')
-        notes = request.form.get('notes', '')
-        
-        old_status = application.status
-        application.registrar_reviewer_id = current_user.id
-        application.registrar_review_date = datetime.utcnow()
-        application.registrar_notes = notes
-        
-        if action == 'approve':
-            # Documents verified - Sign endorsement form and forward to Interview Panel (Step 9)
-            application.registrar_approved = True
-            application.endorsement_form_signed_registrar = True
-            application.status = 'registrar_approved'
-            application.current_stage = 'for_interview'
-            
-            # Create or update endorsement form
-            endorsement = EndorsementForm.query.filter_by(application_id=application.id).first()
-            if not endorsement:
-                endorsement = EndorsementForm(application_id=application.id)
-            endorsement.registrar_signed = True
-            endorsement.registrar_id = current_user.id
-            endorsement.registrar_signed_at = datetime.utcnow()
-            db.session.add(endorsement)
-            
-            log_workflow_change(application, old_status, 'for_interview',
-                'Documents verified by Registrar, forwarded to Coordinator for Interview', notes)
-            
-            # Notify Coordinator for interview scheduling
-            coordinators = User.query.filter_by(role='coordinator', is_active=True).all()
-            for coordinator in coordinators:
-                create_notification(
-                    coordinator.id,
-                    'Application Ready for Interview',
-                    f'Application {application.reference_number} is ready for assessment interview',
-                    'info',
-                    url_for('interview_panel_review', application_id=application.id)
-                )
-            
-            # Notify applicant
-            create_notification(
-                application.student_id,
-                'Documents Verified',
-                'Your documents have been verified. You will be scheduled for an interview.',
-                'success',
-                url_for('student_application_detail', application_id=application.id)
-            )
-            
-            flash('Documents verified. Application forwarded to Interview Panel.', 'success')
-        
-        elif action == 'reject':
-            # Documents not approved
-            application.registrar_approved = False
-            application.status = 'registrar_rejected'
-            application.current_stage = 'registrar_rejected'
-            
-            log_workflow_change(application, old_status, 'registrar_rejected',
-                'Documents rejected by Registrar', notes)
-            
-            create_notification(
-                application.student_id,
-                'Application Not Approved',
-                f'Your application documents were not approved. Reason: {notes}',
-                'error',
-                url_for('student_application_detail', application_id=application.id)
-            )
-            
-            flash('Application rejected. Applicant has been notified.', 'warning')
-        
-        db.session.commit()
-        return redirect(url_for('registrar_applications'))
-    
-    return render_template('registrar/review_application.html',
-        application=application,
-        documents=documents
-    )
-
-@app.route('/registrar/document/<int:document_id>/verify', methods=['POST'])
-@login_required
-@role_required('registrar', 'admin')
-def registrar_verify_document(document_id):
-    """Verify individual document authenticity"""
-    document = Document.query.get_or_404(document_id)
-    
-    document.is_verified = True
-    document.is_authentic = request.form.get('is_authentic') == 'true'
-    document.is_complete = request.form.get('is_complete') == 'true'
-    document.verified_by = current_user.id
-    document.verified_at = datetime.utcnow()
-    document.verification_notes = request.form.get('notes', '')
-    
-    db.session.commit()
-    
-    return jsonify({'success': True})
-
-# ==================== INTERVIEW ROUTES (Step 10-13) ====================
-# Note: Interview functions are handled by the Coordinator role
-
-@app.route('/interview-panel/dashboard')
-@login_required
-@role_required('coordinator', 'admin')
-def interview_panel_dashboard():
-    """Interview Panel dashboard"""
-    pending = Application.query.filter_by(current_stage='for_interview').count()
-    scheduled = Interview.query.filter(
-        Interview.status == 'scheduled',
-        Interview.scheduled_date >= datetime.utcnow()
-    ).count()
-    
-    # Calculate completed interviews this week
-    week_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-    week_start = week_start - timedelta(days=week_start.weekday())
-    completed_this_week = Interview.query.filter(
-        Interview.status == 'completed',
-        Interview.completed_at >= week_start
-    ).count()
-    
-    # Calculate recommendation rate
-    total_completed = Interview.query.filter_by(status='completed').count()
-    recommended = Interview.query.filter(
-        Interview.status == 'completed',
-        Interview.panel_recommendation == 'approve'
-    ).count()
-    recommendation_rate = int((recommended / total_completed * 100) if total_completed > 0 else 0)
-    
-    # Build stats object for template
-    stats = {
-        'pending_interviews': pending,
-        'scheduled': scheduled,
-        'completed_interviews': completed_this_week,
-        'recommended': recommendation_rate
-    }
-    
-    upcoming_interviews = Interview.query.filter(
-        Interview.status.in_(['scheduled', 'confirmed']),
-        Interview.scheduled_date >= datetime.utcnow()
-    ).order_by(Interview.scheduled_date).limit(10).all()
-    
-    pending_applications = Application.query.filter_by(
-        current_stage='for_interview'
-    ).order_by(Application.submitted_at.desc()).all()
-    
-    return render_template('interview_panel/dashboard.html',
-        stats=stats,
-        pending=pending,
-        scheduled=scheduled,
-        upcoming_interviews=upcoming_interviews,
-        pending_applications=pending_applications
-    )
-
-@app.route('/interview-panel/applications')
-@login_required
-@role_required('coordinator', 'admin')
-def interview_panel_applications():
-    """View all applications pending interview"""
-    applications = Application.query.filter(
-        Application.current_stage.in_(['for_interview', 'interview_scheduled', 'interview_completed'])
-    ).order_by(Application.submitted_at.desc()).all()
-    return render_template('interview_panel/applications.html', applications=applications)
-
-@app.route('/interview-panel/application/<int:application_id>/schedule', methods=['GET', 'POST'])
-@login_required
-@role_required('coordinator', 'admin')
-def interview_panel_schedule(application_id):
-    """Schedule interview for an application"""
-    application = Application.query.get_or_404(application_id)
-    
-    if request.method == 'POST':
-        scheduled_date = datetime.strptime(
-            f"{request.form.get('date')} {request.form.get('time')}",
-            '%Y-%m-%d %H:%M'
-        )
-        
-        interview = Interview(
-            application_id=application_id,
-            scheduled_date=scheduled_date,
-            scheduled_by=current_user.id,
-            location=request.form.get('location'),
-            meeting_link=request.form.get('meeting_link'),
-            status='scheduled'
-        )
-        
-        db.session.add(interview)
-        application.current_stage = 'interview_scheduled'
-        db.session.commit()
-        
-        flash('Interview scheduled successfully.', 'success')
-        return redirect(url_for('interview_panel_applications'))
-    
-    return render_template('interview_panel/schedule_interview.html', application=application)
-
-@app.route('/interview-panel/application/<int:application_id>', methods=['GET', 'POST'])
-@login_required
-@role_required('coordinator', 'admin')
-def interview_panel_review(application_id):
-    """Review application and schedule interview (Step 10)"""
-    application = Application.query.get_or_404(application_id)
-    documents = Document.query.filter_by(application_id=application_id).all()
-    interviews = Interview.query.filter_by(application_id=application_id).all()
-    
-    if request.method == 'POST':
-        action = request.form.get('action')
-        
         if action == 'schedule_interview':
-            scheduled_date = datetime.strptime(
-                f"{request.form.get('date')} {request.form.get('time')}",
-                '%Y-%m-%d %H:%M'
-            )
+            date_str = request.form.get('interview_date', '')
+            try:
+                application.interview_date = datetime.strptime(date_str, '%Y-%m-%dT%H:%M')
+            except ValueError:
+                application.interview_date = datetime.strptime(date_str, '%Y-%m-%d %H:%M')
+            location = request.form.get('interview_location', '')
+            meeting_link = request.form.get('meeting_link', '')
+            application.interview_location = location
+            application.interview_meeting_link = meeting_link
+            application.current_stage = 'for_interview'
+            application.status = 'for_interview'
             
-            interview = Interview(
-                application_id=application_id,
-                scheduled_date=scheduled_date,
-                scheduled_by=current_user.id,
-                location=request.form.get('location'),
-                meeting_link=request.form.get('meeting_link'),
-                status='scheduled'
-            )
+            # Build notification message
+            notif_msg = f'Your interview is scheduled for {application.interview_date.strftime("%b %d, %Y %I:%M %p")}.'
+            if location:
+                notif_msg += f' Location: {location}.'
+            if meeting_link:
+                notif_msg += f' Meeting Link: {meeting_link}'
             
-            db.session.add(interview)
-            application.current_stage = 'interview_scheduled'
-            
-            log_workflow_change(application, application.status, 'interview_scheduled',
-                f'Interview scheduled for {scheduled_date.strftime("%B %d, %Y at %I:%M %p")}')
-            
+            log_workflow(application, old, 'for_interview',
+                         f'Interview scheduled for {application.interview_date.strftime("%b %d, %Y %I:%M %p")}', notes)
+            create_notification(application.student_id, 'Interview Scheduled',
+                                notif_msg,
+                                'info', url_for('student_application_detail', application_id=application.id))
+            flash('Interview scheduled. Student notified.', 'success')
+
+        elif action == 'record_interview':
+            application.interview_notes = request.form.get('interview_notes', '')
+            application.current_stage = 'interview_done'
+            application.status = 'interview_done'
+            log_workflow(application, old, 'interview_done', 'Interview completed', notes)
+            flash('Interview results recorded.', 'success')
+
+        elif action == 'send_agreement':
+            agreement_file = request.files.get('agreement_file')
+            if not agreement_file or not agreement_file.filename:
+                flash('Please upload a PDF agreement file.', 'warning')
+                return redirect(url_for('coordinator_review', application_id=application_id))
+            filename = f"{uuid.uuid4()}_{secure_filename(agreement_file.filename)}"
+            fpath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+            os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+            agreement_file.save(fpath)
+            application.agreement_file = filename
+            application.agreement_sent_at = datetime.utcnow()
+            application.status = 'agreement_sent'
+            application.current_stage = 'agreement_sent'
+            log_workflow(application, old, 'agreement_sent', 'Scholarship agreement sent to student', notes)
             create_notification(
-                application.student_id,
-                'Interview Scheduled',
-                f'Your scholarship interview is scheduled for {scheduled_date.strftime("%B %d, %Y at %I:%M %p")}',
-                'info',
-                url_for('student_dashboard')
+                application.student_id, 'Scholarship Agreement Ready',
+                'Your scholarship agreement is available for download. Please sign and upload the signed copy.',
+                'info', url_for('student_application_detail', application_id=application.id)
             )
-            
-            db.session.commit()
-            flash('Interview scheduled successfully.', 'success')
-    
-    return render_template('interview_panel/review_application.html',
-        application=application,
-        documents=documents,
-        interviews=interviews
-    )
+            flash('Agreement sent to student successfully.', 'success')
 
-@app.route('/interview-panel/interview/<int:interview_id>/complete', methods=['POST'])
-@login_required
-@role_required('coordinator', 'admin')
-def interview_panel_complete(interview_id):
-    """Complete interview and record assessment (Step 11-13)"""
-    interview = Interview.query.get_or_404(interview_id)
-    application = interview.application
-    
-    decision = request.form.get('decision')
-    notes = request.form.get('notes', '')
-    
-    # Record assessment form data
-    interview.status = 'completed'
-    interview.interview_score = request.form.get('score', type=float)
-    interview.interview_notes = notes
-    interview.document_validation_passed = request.form.get('doc_validation') == 'true'
-    interview.information_consistent = request.form.get('info_consistent') == 'true'
-    interview.eligibility_confirmed = request.form.get('eligibility_confirmed') == 'true'
-    interview.criteria_alignment_notes = request.form.get('alignment_notes')
-    interview.panel_recommendation = decision
-    interview.recommendation_notes = notes
-    interview.interviewer_id = current_user.id
-    interview.completed_at = datetime.utcnow()
-    
-    old_status = application.current_stage
-    
-    if decision == 'approve':
-        # Sign endorsement form and forward to Campus Director (Step 13)
-        application.interview_panel_approved = True
-        application.interview_panel_notes = notes
-        application.endorsement_form_signed_panel = True
-        application.status = 'interview_approved'
-        application.current_stage = 'campus_director_review'
-        
-        # Update endorsement form
-        endorsement = EndorsementForm.query.filter_by(application_id=application.id).first()
-        if endorsement:
-            endorsement.panel_signed = True
-            endorsement.panel_member_id = current_user.id
-            endorsement.panel_signed_at = datetime.utcnow()
-        
-        log_workflow_change(application, old_status, 'campus_director_review',
-            'Interview approved, forwarded to Campus Director', notes)
-        
-        # Notify Campus Director
-        directors = User.query.filter_by(role='campus_director', is_active=True).all()
-        for director in directors:
-            create_notification(
-                director.id,
-                'Application for Final Approval',
-                f'Application {application.reference_number} needs final approval',
-                'info',
-                url_for('campus_director_review', application_id=application.id)
-            )
-        
-        flash('Interview approved. Application forwarded to Campus Director.', 'success')
-    
-    elif decision == 'reject':
-        application.interview_panel_approved = False
-        application.interview_panel_notes = notes
-        application.status = 'interview_rejected'
-        application.current_stage = 'interview_rejected'
-        
-        log_workflow_change(application, old_status, 'interview_rejected',
-            'Application rejected after interview assessment', notes)
-        
-        create_notification(
-            application.student_id,
-            'Application Not Approved',
-            f'Your scholarship application was not approved after the interview assessment.',
-            'error',
-            url_for('student_application_detail', application_id=application.id)
-        )
-        
-        flash('Application rejected. Applicant has been notified.', 'warning')
-    
-    db.session.commit()
-    return redirect(url_for('interview_panel_dashboard'))
+        elif action == 'approve_discount':
+            signature_file = request.files.get('signature_file')
+            signature = save_signature_file(signature_file) if signature_file else ''
+            pct = request.form.get('coverage_percentage', type=float)
+            application.coordinator_id = current_user.id
+            application.coordinator_approved_at = datetime.utcnow()
+            application.coordinator_notes = notes
+            application.coordinator_signature = signature
+            application.coordinator_approved = True
+            application.coverage_percentage = pct
+            application.status = 'coordinator_approved'
+            application.current_stage = 'coordinator_approved'
+            log_workflow(application, old, 'coordinator_approved',
+                         f'Discount {pct}% approved by Coordinator (e-sig)', notes)
 
-# ==================== CAMPUS DIRECTOR ROUTES (Step 14-16) ====================
+            # Notify OIC
+            notify_role('oic', 'Application Ready for Confirmation',
+                        f'Application {application.reference_number} – {pct}% discount approved by Coordinator. Please confirm.',
+                        'info', url_for('oic_review', application_id=application.id))
+            create_notification(application.student_id, 'Discount Approved by Coordinator',
+                                f'Your {pct}% discount has been approved. Awaiting OIC confirmation.',
+                                'success', url_for('student_application_detail', application_id=application.id))
+            flash(f'Discount {pct}% approved (e-signed). Forwarded to OIC.', 'success')
 
-@app.route('/campus-director/dashboard')
-@login_required
-@role_required('campus_director', 'admin')
-def campus_director_dashboard():
-    """Campus Director dashboard - final approval"""
-    pending = Application.query.filter_by(current_stage='campus_director_review').count()
-    approved_today = Application.query.filter(
-        Application.campus_director_review_date >= datetime.utcnow().replace(hour=0, minute=0),
-        Application.campus_director_approved == True
-    ).count()
-    
-    pending_applications = Application.query.filter_by(
-        current_stage='campus_director_review'
-    ).order_by(Application.submitted_at.desc()).all()
-    
-    return render_template('campus_director/dashboard.html',
-        pending=pending,
-        approved_today=approved_today,
-        pending_applications=pending_applications
-    )
-
-@app.route('/campus-director/applications')
-@login_required
-@role_required('campus_director', 'admin')
-def campus_director_applications():
-    """View all applications for campus director"""
-    applications = Application.query.filter(
-        Application.current_stage.in_(['campus_director_review', 'approved', 'rejected'])
-    ).order_by(Application.submitted_at.desc()).all()
-    return render_template('campus_director/applications.html', applications=applications)
-
-@app.route('/campus-director/application/<int:application_id>', methods=['GET', 'POST'])
-@login_required
-@role_required('campus_director', 'admin')
-def campus_director_review(application_id):
-    """Review and give final approval (Step 14-16)"""
-    application = Application.query.get_or_404(application_id)
-    documents = Document.query.filter_by(application_id=application_id).all()
-    interviews = Interview.query.filter_by(application_id=application_id).all()
-    endorsement = EndorsementForm.query.filter_by(application_id=application_id).first()
-    workflow_history = WorkflowHistory.query.filter_by(application_id=application_id).order_by(WorkflowHistory.performed_at).all()
-    
-    if request.method == 'POST':
-        action = request.form.get('action')
-        notes = request.form.get('notes', '')
-        
-        old_status = application.current_stage
-        application.campus_director_id = current_user.id
-        application.campus_director_review_date = datetime.utcnow()
-        application.campus_director_notes = notes
-        
-        if action == 'approve':
-            # Final approval - sign endorsement and forward to Coordinator (Step 16)
-            application.campus_director_approved = True
-            application.endorsement_form_signed_director = True
-            application.status = 'campus_director_approved'
-            application.current_stage = 'contract_preparation'
-            application.approved_at = datetime.utcnow()
-            
-            # Update endorsement form
-            if endorsement:
-                endorsement.director_signed = True
-                endorsement.director_id = current_user.id
-                endorsement.director_signed_at = datetime.utcnow()
-            
-            log_workflow_change(application, old_status, 'contract_preparation',
-                'Final approval granted by Campus Director', notes)
-            
-            # Notify Coordinator (Step 15)
-            coordinators = User.query.filter_by(role='coordinator', is_active=True).all()
-            for coord in coordinators:
-                create_notification(
-                    coord.id,
-                    'Scholarship Approved - Prepare Contract',
-                    f'Application {application.reference_number} approved. Please prepare the scholarship contract.',
-                    'success',
-                    url_for('coordinator_prepare_contract', application_id=application.id)
-                )
-            
-            # Notify Cashier for fee assessment
-            cashiers = User.query.filter_by(role='cashier', is_active=True).all()
-            for cashier in cashiers:
-                create_notification(
-                    cashier.id,
-                    'Fee Assessment Required',
-                    f'Application {application.reference_number} approved. Please prepare fee assessment.',
-                    'info',
-                    url_for('cashier_fee_assessment', application_id=application.id)
-                )
-            
-            create_notification(
-                application.student_id,
-                'Scholarship Approved!',
-                f'Congratulations! Your application for {application.scholarship.name} has been approved!',
-                'success',
-                url_for('student_application_detail', application_id=application.id)
-            )
-            
-            flash('Application approved! Coordinator notified to prepare contract.', 'success')
-        
         elif action == 'reject':
-            application.campus_director_approved = False
-            application.status = 'campus_director_rejected'
-            application.current_stage = 'campus_director_rejected'
-            
-            log_workflow_change(application, old_status, 'campus_director_rejected',
-                'Application rejected by Campus Director', notes)
-            
-            create_notification(
-                application.student_id,
-                'Application Not Approved',
-                f'Your scholarship application was not approved. Reason: {notes}',
-                'error',
-                url_for('student_application_detail', application_id=application.id)
-            )
-            
-            flash('Application rejected. Applicant has been notified.', 'warning')
-        
+            application.coordinator_id = current_user.id
+            application.coordinator_notes = notes
+            application.coordinator_approved = False
+            application.status = 'coordinator_rejected'
+            application.current_stage = 'coordinator_rejected'
+            log_workflow(application, old, 'coordinator_rejected', 'Rejected by Coordinator', notes)
+            create_notification(application.student_id, 'Application Rejected',
+                                f'Your application was not approved by the Coordinator: {notes}', 'error',
+                                url_for('student_application_detail', application_id=application.id))
+            flash('Application rejected.', 'warning')
+
         db.session.commit()
-        return redirect(url_for('campus_director_dashboard'))
-    
-    return render_template('campus_director/review_application.html',
-        application=application,
-        documents=documents,
-        interviews=interviews,
-        endorsement=endorsement,
-        workflow_history=workflow_history
-    )
+        return redirect(url_for('coordinator_applications'))
 
-# ==================== CASHIER ROUTES (Step 20-21) ====================
+    return render_template('coordinator/review_application.html',
+                           application=application, documents=documents,
+                           history=history,
+                           scholarship_rules=SCHOLARSHIP_RULES)
 
-@app.route('/cashier/dashboard')
-@login_required
-@role_required('cashier', 'admin')
-def cashier_dashboard():
-    """School Cashier dashboard - fee assessment and collection"""
-    pending = Application.query.filter(
-        Application.current_stage.in_(['contract_signed', 'fee_assessment']),
-        Application.fee_assessment_date == None
-    ).count()
-    
-    # Get processed today count
-    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-    processed_today = Application.query.filter(
-        Application.fee_assessment_date >= today_start
-    ).count()
-    
-    # Get active scholars count
-    active_scholars = Application.query.filter_by(status='active').count()
-    
-    # Calculate total discounts this term (simplified - would need actual fee data)
-    total_discounts = 0  # Placeholder - would calculate from actual fee assessments
-    
-    # Build stats object for template
-    stats = {
-        'pending_assessment': pending,
-        'processed_today': processed_today,
-        'total_discounts': total_discounts,
-        'active_scholars': active_scholars
-    }
-    
-    pending_assessments = Application.query.filter(
-        Application.campus_director_approved == True,
-        Application.cor_issued == False
-    ).order_by(Application.approved_at.desc()).all()
-    
-    # Get recent transactions (applications that have been processed by cashier)
-    recent_transactions = Application.query.filter(
-        Application.fee_assessment_date != None
-    ).order_by(Application.fee_assessment_date.desc()).limit(10).all()
-    
-    return render_template('cashier/dashboard.html',
-        stats=stats,
-        pending=pending,
-        pending_assessments=pending_assessments,
-        recent_transactions=recent_transactions
-    )
 
-@app.route('/cashier/applications')
-@login_required
-@role_required('cashier', 'admin')
-def cashier_applications():
-    """View all applications for fee assessment"""
-    applications = Application.query.filter(
-        Application.campus_director_approved == True
-    ).order_by(Application.approved_at.desc()).all()
-    return render_template('cashier/applications.html', applications=applications)
-
-@app.route('/cashier/application/<int:application_id>/assessment', methods=['GET', 'POST'])
-@login_required
-@role_required('cashier', 'admin')
-def cashier_fee_assessment(application_id):
-    """Prepare fee assessment and COR (Step 20-21)"""
-    application = Application.query.get_or_404(application_id)
-    
-    if request.method == 'POST':
-        application.cashier_id = current_user.id
-        application.fee_assessment_date = datetime.utcnow()
-        application.fee_assessment_amount = request.form.get('amount', type=float)
-        
-        if request.form.get('issue_cor') == 'true':
-            application.cor_issued = True
-            application.current_stage = 'active'
-            application.status = 'active'
-            
-            # Update scholarship slots
-            application.scholarship.slots_filled += 1
-            
-            log_workflow_change(application, 'fee_assessment', 'active',
-                'Fee assessment completed, COR issued - Scholar now active')
-            
-            create_notification(
-                application.student_id,
-                'Enrollment Complete',
-                'Your fee assessment is complete and Certificate of Registration has been issued. You are now an active scholar!',
-                'success',
-                url_for('student_compliance')
-            )
-            
-            flash('Fee assessment completed. COR issued. Scholar is now active.', 'success')
-        else:
-            flash('Fee assessment saved.', 'info')
-        
-        db.session.commit()
-        return redirect(url_for('cashier_dashboard'))
-    
-    return render_template('cashier/fee_assessment.html', application=application)
-
-# ==================== ADMIN ROUTES ====================
+# ═══════════════════════════════════════════════════════════════════════════
+# ADMIN / OIC ROUTES
+# ═══════════════════════════════════════════════════════════════════════════
 
 @app.route('/admin/dashboard')
 @login_required
 @role_required('admin')
 def admin_dashboard():
-    """Admin dashboard"""
     total_users = User.query.count()
     total_students = User.query.filter_by(role='student').count()
-    total_scholarships = Scholarship.query.count()
     total_applications = Application.query.count()
     active_scholars = Application.query.filter_by(status='active').count()
-    
+    pending_confirm = Application.query.filter_by(current_stage='coordinator_approved').count()
+    recent = Application.query.filter(
+        Application.status != 'draft'
+    ).order_by(Application.submitted_at.desc()).limit(10).all()
     recent_logs = ActivityLog.query.order_by(ActivityLog.created_at.desc()).limit(10).all()
-    
-    # Monthly stats
-    monthly_applications = Application.query.filter(
-        Application.submitted_at >= datetime.utcnow().replace(day=1)
-    ).count()
-    
+    total_scholarships = Scholarship.query.count()
+    pending_password_requests = PasswordResetRequest.query.filter_by(status='pending').count()
+    stats = {
+        'pending': pending_confirm,
+        'confirmed': active_scholars,
+        'total_users': total_users,
+        'total_scholarships': total_scholarships,
+        'pending_password_requests': pending_password_requests
+    }
     return render_template('admin/dashboard.html',
-        total_users=total_users,
-        total_students=total_students,
-        total_scholarships=total_scholarships,
-        total_applications=total_applications,
-        active_scholars=active_scholars,
-        recent_logs=recent_logs,
-        monthly_applications=monthly_applications
-    )
+                           stats=stats,
+                           pending_apps=recent,
+                           recent_logs=recent_logs)
+
+
+@app.route('/admin/applications')
+@login_required
+@role_required('admin')
+def admin_applications():
+    status_filter = request.args.get('status', 'all')
+    query = Application.query.filter(Application.status != 'draft')
+    if status_filter != 'all':
+        query = query.filter_by(status=status_filter)
+    applications = query.order_by(Application.submitted_at.desc()).all()
+    return render_template('admin/applications.html',
+                           applications=applications, status_filter=status_filter)
+
+
+@app.route('/admin/application/<int:application_id>', methods=['GET', 'POST'])
+@login_required
+@role_required('admin')
+def admin_review(application_id):
+    application = Application.query.get_or_404(application_id)
+    documents = Document.query.filter_by(application_id=application_id).all()
+    history = WorkflowHistory.query.filter_by(
+        application_id=application_id).order_by(WorkflowHistory.performed_at).all()
+
+    if request.method == 'POST':
+        action = request.form.get('action')
+        notes = request.form.get('notes', '')
+        signature_file = request.files.get('signature_file')
+        signature = save_signature_file(signature_file) if signature_file else ''
+        old = application.status
+
+        if action == 'confirm':
+            application.oic_id = current_user.id
+            application.oic_confirmed_at = datetime.utcnow()
+            application.oic_notes = notes
+            application.oic_signature = signature
+            application.oic_approved = True
+            application.status = 'oic_approved'
+            application.current_stage = 'oic_approved'
+            log_workflow(application, old, 'oic_approved',
+                         'Scholarship confirmed by OIC/Admin (e-sig)', notes)
+
+            # Notify Cashier
+            notify_role('cashier', 'Assessment Ready',
+                        f'Application {application.reference_number} confirmed by OIC. Please prepare assessment.',
+                        'info', url_for('cashier_assess', application_id=application.id))
+            create_notification(application.student_id, 'Scholarship Confirmed!',
+                                'Your scholarship has been confirmed by the Admin/OIC!', 'success',
+                                url_for('student_application_detail', application_id=application.id))
+            flash('Scholarship confirmed (e-signed). Forwarded to Cashier.', 'success')
+
+        elif action == 'reject':
+            application.oic_id = current_user.id
+            application.oic_notes = notes
+            application.oic_signature = signature
+            application.oic_approved = False
+            application.status = 'oic_rejected'
+            application.current_stage = 'oic_rejected'
+            log_workflow(application, old, 'oic_rejected', 'Rejected by OIC/Admin', notes)
+            create_notification(application.student_id, 'Application Not Confirmed',
+                                f'Your scholarship was not confirmed: {notes}', 'error',
+                                url_for('student_application_detail', application_id=application.id))
+            flash('Application rejected.', 'warning')
+
+        db.session.commit()
+        return redirect(url_for('admin_applications'))
+
+    return render_template('admin/review_application.html',
+                           application=application, documents=documents,
+                           history=history)
+
+
+@app.route('/admin/application/<int:application_id>/cancel', methods=['POST'])
+@login_required
+@role_required('admin')
+def admin_cancel_application(application_id):
+    """Admin cancels/resets a student's application so they can reapply."""
+    application = Application.query.get_or_404(application_id)
+    old = application.status
+    student_id = application.student_id
+    student_name = application.applicant.full_name
+    ref_num = application.reference_number
+    
+    # Log activity before deleting
+    log_activity('cancel_application', 'Application', application.id,
+                 {'reference': ref_num, 'student': student_name, 'old_status': old})
+    
+    # Delete associated documents
+    Document.query.filter_by(application_id=application_id).delete()
+    
+    # Delete workflow history
+    WorkflowHistory.query.filter_by(application_id=application_id).delete()
+    
+    # Delete the application
+    db.session.delete(application)
+    db.session.commit()
+    
+    # Notify student
+    create_notification(student_id, 'Application Cancelled',
+                        f'Your application {ref_num} has been cancelled by the Admin. You may submit a new application.',
+                        'warning', url_for('student_scholarships'))
+    
+    flash(f'Application {ref_num} for {student_name} has been cancelled.', 'success')
+    return redirect(url_for('admin_applications'))
+
+
+# ── Admin: Scholarships CRUD ───────────────────────────────────────────────
 
 @app.route('/admin/scholarships')
 @login_required
 @role_required('admin')
 def admin_scholarships():
-    """Manage scholarships"""
     scholarships = Scholarship.query.all()
     return render_template('admin/scholarships.html', scholarships=scholarships)
+
 
 @app.route('/admin/scholarship/new', methods=['GET', 'POST'])
 @login_required
 @role_required('admin')
 def admin_new_scholarship():
-    """Create new scholarship based on Section 3.2 types"""
+    scholarship_types = ScholarshipType.query.filter_by(is_active=True).order_by(ScholarshipType.name).all()
     if request.method == 'POST':
-        scholarship_type = request.form.get('scholarship_type')
-        
-        scholarship = Scholarship(
+        type_id = request.form.get('type_id', type=int)
+        st = ScholarshipType.query.get(type_id) if type_id else None
+        s = Scholarship(
             name=request.form.get('name'),
             description=request.form.get('description'),
-            scholarship_type=scholarship_type,
-            custom_percentage=float(request.form.get('custom_percentage')) if request.form.get('custom_percentage') else None,
-            currency=request.form.get('currency', 'PHP'),
-            slots=int(request.form.get('slots', 10)),
-            min_gpa=float(request.form.get('min_gpa', 0)),
-            max_gpa=float(request.form.get('max_gpa')) if request.form.get('max_gpa') else None,
-            no_failing_grades=request.form.get('no_failing_grades') == 'on',
-            max_monthly_income=float(request.form.get('max_monthly_income')) if request.form.get('max_monthly_income') else None,
-            min_monthly_income=float(request.form.get('min_monthly_income')) if request.form.get('min_monthly_income') else None,
-            student_assistance_hours=int(request.form.get('assistance_hours', 50)),
-            duties_description=request.form.get('duties_description'),
-            max_residency_years=int(request.form.get('max_residency_years')) if request.form.get('max_residency_years') else None,
-            max_residency_terms=int(request.form.get('max_residency_terms')) if request.form.get('max_residency_terms') else None,
-            application_start=datetime.strptime(request.form.get('application_start'), '%Y-%m-%d') if request.form.get('application_start') else None,
-            application_end=datetime.strptime(request.form.get('application_end'), '%Y-%m-%d') if request.form.get('application_end') else None,
-            academic_year=request.form.get('academic_year'),
-            semester=request.form.get('semester'),
-            renewable=request.form.get('renewable') == 'on',
-            renewal_min_gpa=float(request.form.get('renewal_min_gpa', 0)),
-            renewal_conditions=request.form.get('renewal_conditions'),
-            requires_term_revalidation=request.form.get('requires_revalidation') == 'on',
-            requires_interview=request.form.get('requires_interview') == 'on',
-            partner_agency=request.form.get('partner_agency'),
-            mou_moa_reference=request.form.get('mou_reference'),
-            requires_finance_approval=request.form.get('requires_finance_approval') == 'on',
-            is_active=request.form.get('is_active') == 'on',
+            scholarship_type=st.code if st else request.form.get('scholarship_type'),
+            type_id=type_id,
+            coverage_percentage=float(request.form.get('coverage_percentage', 100)),
+            min_percentage=st.min_percentage if st else 0,
+            max_percentage=st.max_percentage if st else 100,
+            maintaining_grade=st.maintaining_grade if st else request.form.get('maintaining_grade', type=float),
+            no_failing_grade=st.no_failing_grade if st else 'no_failing_grade' in request.form,
+            requires_interview=st.requires_interview if st else 'requires_interview' in request.form,
+            requirements=request.form.get('requirements'),
+            slots=int(request.form.get('slots', 50) or 50),
+            is_active='is_active' in request.form,
             created_by=current_user.id
         )
-        
-        # Set required documents based on type
-        docs = REQUIRED_DOCUMENTS.get(scholarship_type if not scholarship_type.startswith('partnership_') else 'partnership', [])
-        scholarship.required_documents = json.dumps(docs)
-        
-        # Set coverage levels based on type
-        levels = COVERAGE_LEVELS.get(scholarship_type, {})
-        scholarship.coverage_levels = json.dumps(levels)
-        
-        db.session.add(scholarship)
+        db.session.add(s)
         db.session.commit()
-        
-        log_activity('scholarship_created', 'scholarship', scholarship.id)
-        
-        flash('Scholarship created successfully.', 'success')
+        flash('Scholarship created.', 'success')
         return redirect(url_for('admin_scholarships'))
-    
-    return render_template('admin/scholarship_form.html', 
-        scholarship=None,
-        scholarship_types=SCHOLARSHIP_TYPES,
-        coverage_levels=COVERAGE_LEVELS,
-        required_documents=REQUIRED_DOCUMENTS
-    )
+    return render_template('admin/scholarship_form.html',
+                           scholarship=None, scholarship_types=scholarship_types)
 
-@app.route('/admin/scholarship/<int:scholarship_id>/edit', methods=['GET', 'POST'])
+
+@app.route('/admin/scholarship/<int:sid>/edit', methods=['GET', 'POST'])
 @login_required
 @role_required('admin')
-def admin_edit_scholarship(scholarship_id):
-    """Edit scholarship"""
-    scholarship = Scholarship.query.get_or_404(scholarship_id)
-    
+def admin_edit_scholarship(sid):
+    s = Scholarship.query.get_or_404(sid)
+    scholarship_types = ScholarshipType.query.filter_by(is_active=True).order_by(ScholarshipType.name).all()
     if request.method == 'POST':
-        scholarship.name = request.form.get('name')
-        scholarship.description = request.form.get('description')
-        scholarship.scholarship_type = request.form.get('scholarship_type')
-        scholarship.custom_percentage = float(request.form.get('custom_percentage')) if request.form.get('custom_percentage') else None
-        scholarship.currency = request.form.get('currency', 'PHP')
-        scholarship.slots = int(request.form.get('slots', 10))
-        scholarship.min_gpa = float(request.form.get('min_gpa', 0))
-        scholarship.max_gpa = float(request.form.get('max_gpa')) if request.form.get('max_gpa') else None
-        scholarship.no_failing_grades = request.form.get('no_failing_grades') == 'on'
-        scholarship.max_monthly_income = float(request.form.get('max_monthly_income')) if request.form.get('max_monthly_income') else None
-        scholarship.min_monthly_income = float(request.form.get('min_monthly_income')) if request.form.get('min_monthly_income') else None
-        scholarship.student_assistance_hours = int(request.form.get('assistance_hours', 50))
-        scholarship.duties_description = request.form.get('duties_description')
-        scholarship.max_residency_years = int(request.form.get('max_residency_years')) if request.form.get('max_residency_years') else None
-        scholarship.max_residency_terms = int(request.form.get('max_residency_terms')) if request.form.get('max_residency_terms') else None
-        scholarship.application_start = datetime.strptime(request.form.get('application_start'), '%Y-%m-%d') if request.form.get('application_start') else None
-        scholarship.application_end = datetime.strptime(request.form.get('application_end'), '%Y-%m-%d') if request.form.get('application_end') else None
-        scholarship.academic_year = request.form.get('academic_year')
-        scholarship.semester = request.form.get('semester')
-        scholarship.renewable = request.form.get('renewable') == 'on'
-        scholarship.renewal_min_gpa = float(request.form.get('renewal_min_gpa', 0))
-        scholarship.renewal_conditions = request.form.get('renewal_conditions')
-        scholarship.requires_term_revalidation = request.form.get('requires_revalidation') == 'on'
-        scholarship.requires_interview = request.form.get('requires_interview') == 'on'
-        scholarship.partner_agency = request.form.get('partner_agency')
-        scholarship.mou_moa_reference = request.form.get('mou_reference')
-        scholarship.requires_finance_approval = request.form.get('requires_finance_approval') == 'on'
-        scholarship.is_active = request.form.get('is_active') == 'on'
-        
+        type_id = request.form.get('type_id', type=int)
+        st = ScholarshipType.query.get(type_id) if type_id else None
+        s.name = request.form.get('name')
+        s.description = request.form.get('description')
+        s.scholarship_type = st.code if st else request.form.get('scholarship_type')
+        s.type_id = type_id
+        s.coverage_percentage = float(request.form.get('coverage_percentage', 100))
+        s.min_percentage = st.min_percentage if st else 0
+        s.max_percentage = st.max_percentage if st else 100
+        s.maintaining_grade = st.maintaining_grade if st else request.form.get('maintaining_grade', type=float)
+        s.no_failing_grade = st.no_failing_grade if st else 'no_failing_grade' in request.form
+        s.requires_interview = st.requires_interview if st else 'requires_interview' in request.form
+        s.requirements = request.form.get('requirements')
+        s.slots = int(request.form.get('slots', 50) or 50)
+        s.is_active = 'is_active' in request.form
         db.session.commit()
-        
-        log_activity('scholarship_updated', 'scholarship', scholarship.id)
-        
-        flash('Scholarship updated successfully.', 'success')
+        flash('Scholarship updated.', 'success')
         return redirect(url_for('admin_scholarships'))
-    
-    return render_template('admin/scholarship_form.html', 
-        scholarship=scholarship,
-        scholarship_types=SCHOLARSHIP_TYPES,
-        coverage_levels=COVERAGE_LEVELS,
-        required_documents=REQUIRED_DOCUMENTS
-    )
+    return render_template('admin/scholarship_form.html',
+                           scholarship=s, scholarship_types=scholarship_types)
+
+
+@app.route('/admin/scholarship/<int:sid>/delete', methods=['POST'])
+@login_required
+@role_required('admin')
+def admin_delete_scholarship(sid):
+    s = Scholarship.query.get_or_404(sid)
+    # Check if there are any applications for this scholarship
+    app_count = Application.query.filter_by(scholarship_id=sid).count()
+    if app_count > 0:
+        flash(f'Cannot delete scholarship. There are {app_count} applications associated with it.', 'error')
+    else:
+        db.session.delete(s)
+        db.session.commit()
+        flash('Scholarship deleted.', 'success')
+    return redirect(url_for('admin_scholarships'))
+
+
+# ── Admin: Scholarship Types CRUD ──────────────────────────────────────────
+
+@app.route('/admin/scholarship-types')
+@login_required
+@role_required('admin')
+def admin_scholarship_types():
+    types = ScholarshipType.query.order_by(ScholarshipType.name).all()
+    return render_template('admin/scholarship_types.html', types=types)
+
+
+@app.route('/admin/scholarship-type/new', methods=['GET', 'POST'])
+@login_required
+@role_required('admin')
+def admin_new_scholarship_type():
+    if request.method == 'POST':
+        code = request.form.get('code', '').strip().lower().replace(' ', '_')
+        if ScholarshipType.query.filter_by(code=code).first():
+            flash('A scholarship type with this code already exists.', 'error')
+            return redirect(url_for('admin_new_scholarship_type'))
+        
+        st = ScholarshipType(
+            code=code,
+            name=request.form.get('name'),
+            description=request.form.get('description'),
+            min_percentage=float(request.form.get('min_percentage', 0) or 0),
+            max_percentage=float(request.form.get('max_percentage', 100) or 100),
+            maintaining_grade=request.form.get('maintaining_grade', type=float),
+            no_failing_grade='no_failing_grade' in request.form,
+            requires_interview='requires_interview' in request.form,
+            required_documents=request.form.get('required_documents'),
+            is_active='is_active' in request.form
+        )
+        db.session.add(st)
+        db.session.commit()
+        flash('Scholarship type created.', 'success')
+        return redirect(url_for('admin_scholarship_types'))
+    return render_template('admin/scholarship_type_form.html', scholarship_type=None)
+
+
+@app.route('/admin/scholarship-type/<int:tid>/edit', methods=['GET', 'POST'])
+@login_required
+@role_required('admin')
+def admin_edit_scholarship_type(tid):
+    st = ScholarshipType.query.get_or_404(tid)
+    if request.method == 'POST':
+        st.name = request.form.get('name')
+        st.description = request.form.get('description')
+        st.min_percentage = float(request.form.get('min_percentage', 0) or 0)
+        st.max_percentage = float(request.form.get('max_percentage', 100) or 100)
+        st.maintaining_grade = request.form.get('maintaining_grade', type=float)
+        st.no_failing_grade = 'no_failing_grade' in request.form
+        st.requires_interview = 'requires_interview' in request.form
+        st.required_documents = request.form.get('required_documents')
+        st.is_active = 'is_active' in request.form
+        db.session.commit()
+        flash('Scholarship type updated.', 'success')
+        return redirect(url_for('admin_scholarship_types'))
+    return render_template('admin/scholarship_type_form.html', scholarship_type=st)
+
+
+@app.route('/admin/scholarship-type/<int:tid>/delete', methods=['POST'])
+@login_required
+@role_required('admin')
+def admin_delete_scholarship_type(tid):
+    st = ScholarshipType.query.get_or_404(tid)
+    # Check if there are any scholarships using this type
+    scholarship_count = Scholarship.query.filter_by(type_id=tid).count()
+    if scholarship_count > 0:
+        flash(f'Cannot delete type. There are {scholarship_count} scholarships using it.', 'error')
+    else:
+        db.session.delete(st)
+        db.session.commit()
+        flash('Scholarship type deleted.', 'success')
+    return redirect(url_for('admin_scholarship_types'))
+
+
+# ── Admin: Users CRUD ──────────────────────────────────────────────────────
 
 @app.route('/admin/users')
 @login_required
 @role_required('admin')
 def admin_users():
-    """Manage users"""
     role_filter = request.args.get('role', 'all')
-    
     query = User.query
     if role_filter != 'all':
         query = query.filter_by(role=role_filter)
-    
     users = query.order_by(User.created_at.desc()).all()
-    
     return render_template('admin/users.html', users=users, role_filter=role_filter)
 
-@app.route('/admin/user/<int:user_id>/edit', methods=['GET', 'POST'])
-@login_required
-@role_required('admin')
-def admin_edit_user(user_id):
-    """Edit user"""
-    user = User.query.get_or_404(user_id)
-    
-    if request.method == 'POST':
-        user.first_name = request.form.get('first_name')
-        user.last_name = request.form.get('last_name')
-        user.email = request.form.get('email')
-        user.phone = request.form.get('phone')
-        user.role = request.form.get('role')
-        user.is_active = request.form.get('is_active') == 'on'
-        user.is_verified = request.form.get('is_verified') == 'on'
-        
-        db.session.commit()
-        
-        log_activity('user_updated', 'user', user.id)
-        
-        flash('User updated successfully.', 'success')
-        return redirect(url_for('admin_users'))
-    
-    return render_template('admin/user_form.html', user=user)
 
 @app.route('/admin/user/new', methods=['GET', 'POST'])
 @login_required
 @role_required('admin')
 def admin_new_user():
-    """Create new user (coordinator/admin)"""
     if request.method == 'POST':
         email = request.form.get('email')
-        
         if User.query.filter_by(email=email).first():
             flash('Email already exists.', 'error')
             return redirect(url_for('admin_new_user'))
-        
-        user = User(
-            email=email,
-            first_name=request.form.get('first_name'),
-            last_name=request.form.get('last_name'),
-            phone=request.form.get('phone'),
-            role=request.form.get('role'),
-            is_active=True,
-            is_verified=True
-        )
-        user.set_password(request.form.get('password'))
-        
-        db.session.add(user)
+        u = User(email=email, first_name=request.form.get('first_name'),
+                 last_name=request.form.get('last_name'),
+                 phone=request.form.get('phone'),
+                 role=request.form.get('role'),
+                 student_number=request.form.get('student_number'),
+                 is_active=True, is_verified=True)
+        u.set_password(request.form.get('password'))
+        db.session.add(u)
         db.session.commit()
-        
-        log_activity('user_created', 'user', user.id)
-        
-        flash('User created successfully.', 'success')
+        flash('User created.', 'success')
+        return redirect(url_for('admin_users'))
+    return render_template('admin/user_form.html', user=None,
+                           roles=['student', 'marketing', 'registrar', 'coordinator', 'oic', 'admin', 'cashier'])
+
+
+@app.route('/admin/user/<int:uid>/edit', methods=['GET', 'POST'])
+@login_required
+@role_required('admin')
+def admin_edit_user(uid):
+    u = User.query.get_or_404(uid)
+    
+    # Protect system admin (id=1) from being edited
+    if u.id == 1 and current_user.id != 1:
+        flash('Cannot edit the System Admin account.', 'error')
         return redirect(url_for('admin_users'))
     
-    return render_template('admin/user_form.html', user=None)
+    if request.method == 'POST':
+        # System admin (id=1) can only be edited by themselves
+        if u.id == 1 and current_user.id == 1:
+            # System admin can only change their own password, not role
+            pwd = request.form.get('password')
+            if pwd:
+                u.set_password(pwd)
+            db.session.commit()
+            flash('Password updated.', 'success')
+            return redirect(url_for('admin_users'))
+        
+        u.first_name = request.form.get('first_name')
+        u.last_name = request.form.get('last_name')
+        u.email = request.form.get('email')
+        u.phone = request.form.get('phone')
+        u.role = request.form.get('role')
+        u.student_number = request.form.get('student_number')
+        u.is_active = 'is_active' in request.form
+        pwd = request.form.get('password')
+        if pwd:
+            u.set_password(pwd)
+        db.session.commit()
+        flash('User updated.', 'success')
+        return redirect(url_for('admin_users'))
+    return render_template('admin/user_form.html', user=u,
+                           roles=['student', 'marketing', 'registrar', 'coordinator', 'oic', 'admin', 'cashier'])
+
+
+# ── Admin: Password Reset Requests ─────────────────────────────────────────
+
+@app.route('/admin/password-requests')
+@login_required
+@role_required('admin')
+def admin_password_requests():
+    """View all password reset requests."""
+    status_filter = request.args.get('status', 'pending')
+    query = PasswordResetRequest.query
+    if status_filter != 'all':
+        query = query.filter_by(status=status_filter)
+    requests = query.order_by(PasswordResetRequest.created_at.desc()).all()
+    pending_count = PasswordResetRequest.query.filter_by(status='pending').count()
+    return render_template('admin/password_requests.html', 
+                           requests=requests, 
+                           status_filter=status_filter,
+                           pending_count=pending_count)
+
+
+@app.route('/admin/password-request/<int:request_id>/resolve', methods=['POST'])
+@login_required
+@role_required('admin')
+def admin_resolve_password_request(request_id):
+    """Mark a password reset request as resolved."""
+    reset_req = PasswordResetRequest.query.get_or_404(request_id)
+    action = request.form.get('action')
+    notes = request.form.get('notes', '')
+    new_password = request.form.get('new_password', '')
+    
+    if action == 'resolve':
+        if reset_req.user_id and new_password:
+            # Update the user's password
+            user = User.query.get(reset_req.user_id)
+            if user:
+                user.set_password(new_password)
+                # Notify user that their password was reset
+                create_notification(user.id, 'Password Reset',
+                                    'Your password has been reset by the administrator. Please login with your new password.',
+                                    'success', url_for('login'))
+        reset_req.status = 'resolved'
+        reset_req.resolved_by = current_user.id
+        reset_req.resolved_at = datetime.utcnow()
+        reset_req.notes = notes
+        db.session.commit()
+        log_activity('password_reset_resolved', 'password_reset_request', reset_req.id,
+                     {'email': reset_req.email})
+        flash(f'Password reset request for {reset_req.email} has been resolved.', 'success')
+    elif action == 'reject':
+        reset_req.status = 'rejected'
+        reset_req.resolved_by = current_user.id
+        reset_req.resolved_at = datetime.utcnow()
+        reset_req.notes = notes
+        db.session.commit()
+        log_activity('password_reset_rejected', 'password_reset_request', reset_req.id,
+                     {'email': reset_req.email})
+        flash(f'Password reset request for {reset_req.email} has been rejected.', 'info')
+    
+    return redirect(url_for('admin_password_requests'))
+
+
+# ── Admin: Reports & Logs ──────────────────────────────────────────────────
 
 @app.route('/admin/reports')
 @login_required
 @role_required('admin')
 def admin_reports():
-    """Generate reports"""
-    # Application statistics
-    app_stats = {
-        'total': Application.query.count(),
-        'submitted': Application.query.filter_by(status='submitted').count(),
-        'approved': Application.query.filter_by(status='approved').count(),
-        'rejected': Application.query.filter_by(status='rejected').count(),
-        'active': Application.query.filter_by(status='active').count(),
+    total_applications = Application.query.count()
+    active_scholars = Application.query.filter_by(status='active').count()
+    pending = Application.query.filter(
+        Application.status.notin_(['draft', 'active', 'registrar_rejected',
+                                    'coordinator_rejected', 'oic_rejected', 'terminated'])
+    ).count()
+    rejected = Application.query.filter(
+        Application.status.in_(['registrar_rejected', 'coordinator_rejected', 'oic_rejected'])
+    ).count()
+    stats = {
+        'total_applications': total_applications,
+        'active_scholars': active_scholars,
+        'pending': pending,
+        'rejected': rejected
     }
-    
-    # Scholarship statistics
-    scholarship_stats = []
-    for scholarship in Scholarship.query.all():
-        stats = {
-            'name': scholarship.name,
-            'total_applications': Application.query.filter_by(scholarship_id=scholarship.id).count(),
-            'approved': Application.query.filter_by(scholarship_id=scholarship.id, status='approved').count(),
-            'active_scholars': Application.query.filter_by(scholarship_id=scholarship.id, status='active').count(),
-            'slots': scholarship.slots,
-            'slots_filled': scholarship.slots_filled
-        }
-        scholarship_stats.append(stats)
-    
+    type_stats = []
+    for sch in Scholarship.query.all():
+        apps = Application.query.filter_by(scholarship_id=sch.id)
+        type_stats.append({
+            'name': sch.name,
+            'type': sch.scholarship_type,
+            'total': apps.count(),
+            'active': apps.filter_by(status='active').count(),
+            'pending': apps.filter(Application.status.notin_(
+                ['draft', 'active', 'registrar_rejected', 'coordinator_rejected', 'oic_rejected', 'terminated']
+            )).count(),
+            'rejected': apps.filter(Application.status.in_(
+                ['registrar_rejected', 'coordinator_rejected', 'oic_rejected']
+            )).count(),
+        })
+    recent_apps = Application.query.filter(
+        Application.status != 'draft'
+    ).order_by(Application.created_at.desc()).limit(20).all()
     return render_template('admin/reports.html',
-        app_stats=app_stats,
-        scholarship_stats=scholarship_stats
-    )
+                           stats=stats, type_stats=type_stats, recent_apps=recent_apps)
+
 
 @app.route('/admin/logs')
 @login_required
 @role_required('admin')
 def admin_logs():
-    """View activity logs"""
     page = request.args.get('page', 1, type=int)
-    logs = ActivityLog.query.order_by(ActivityLog.created_at.desc()).paginate(
-        page=page, per_page=50, error_out=False
-    )
+    logs = ActivityLog.query.order_by(
+        ActivityLog.created_at.desc()).limit(200).all()
     return render_template('admin/logs.html', logs=logs)
 
-# ==================== SCHOLARSHIP COMMITTEE ROUTES (Step 29-32) ====================
 
-@app.route('/admin/scholarship-committee')
-@login_required
-@role_required('admin')
-def admin_scholarship_committee():
-    """Scholarship Committee dashboard - review all approved scholarships"""
-    # Step 29: Review all approved scholarships
-    pending_reviews = ComplianceRecord.query.filter_by(
-        requires_committee_review=True,
-        committee_decision=None
-    ).all()
-    
-    # All active scholars
-    active_scholars = Application.query.filter_by(status='active').all()
-    
-    # Violations and warnings
-    violations = ComplianceRecord.query.filter_by(status='violation').all()
-    
-    return render_template('admin/scholarship_committee.html',
-        pending_reviews=pending_reviews,
-        active_scholars=active_scholars,
-        violations=violations
-    )
+# ═══════════════════════════════════════════════════════════════════════════
+# CASHIER ROUTES
+# ═══════════════════════════════════════════════════════════════════════════
 
-@app.route('/admin/scholarship-committee/review/<int:record_id>', methods=['GET', 'POST'])
+@app.route('/cashier/dashboard')
 @login_required
-@role_required('admin')
-def admin_scholarship_committee_review(record_id):
-    """Review compliance issues and take action (Step 30-31)"""
-    record = ComplianceRecord.query.get_or_404(record_id)
-    application = record.application
-    
-    if request.method == 'POST':
-        decision = request.form.get('decision')
-        notes = request.form.get('notes', '')
-        
-        record.committee_decision = decision
-        record.committee_notes = notes
-        record.reviewed_by = current_user.id
-        record.reviewed_at = datetime.utcnow()
-        
-        old_status = application.status
-        
-        if decision == 'continue':
-            # Scholar continues with warning
-            create_notification(
-                application.student_id,
-                'Scholarship Status: Continued with Warning',
-                'The Scholarship Committee has reviewed your status. Your scholarship continues with a warning.',
-                'warning',
-                url_for('student_compliance')
-            )
-        
-        elif decision == 'renew':
-            # Approve renewal for next term
-            application.status = 'renewed'
-            log_workflow_change(application, old_status, 'renewed',
-                'Scholarship renewed by Scholarship Committee', notes)
-            
-            create_notification(
-                application.student_id,
-                'Scholarship Renewed',
-                'Congratulations! Your scholarship has been renewed for the next term.',
-                'success',
-                url_for('student_application_detail', application_id=application.id)
-            )
-        
-        elif decision == 'upgrade':
-            # Upgrade coverage level
-            new_level = request.form.get('new_level')
-            new_percentage = request.form.get('new_percentage', type=float)
-            application.coverage_level = new_level
-            application.coverage_percentage = new_percentage
-            
-            create_notification(
-                application.student_id,
-                'Scholarship Upgraded',
-                f'Your scholarship coverage has been upgraded to {new_percentage}%!',
-                'success',
-                url_for('student_application_detail', application_id=application.id)
-            )
-        
-        elif decision == 'cancel':
-            # Cancel scholarship (Step 30b)
-            application.status = 'terminated'
-            application.current_stage = 'terminated'
-            application.scholarship.slots_filled = max(0, application.scholarship.slots_filled - 1)
-            
-            log_workflow_change(application, old_status, 'terminated',
-                'Scholarship terminated by Scholarship Committee', notes)
-            
-            create_notification(
-                application.student_id,
-                'Scholarship Terminated',
-                f'Your scholarship has been terminated. Reason: {notes}',
-                'error',
-                url_for('student_application_detail', application_id=application.id)
-            )
-        
-        db.session.commit()
-        flash(f'Committee decision recorded: {decision}', 'success')
-        return redirect(url_for('admin_scholarship_committee'))
-    
-    # Get full history
-    compliance_history = ComplianceRecord.query.filter_by(
-        application_id=application.id
-    ).order_by(ComplianceRecord.created_at.desc()).all()
-    
-    workflow_history = WorkflowHistory.query.filter_by(
-        application_id=application.id
-    ).order_by(WorkflowHistory.performed_at.desc()).all()
-    
-    return render_template('admin/committee_review.html',
-        record=record,
-        application=application,
-        compliance_history=compliance_history,
-        workflow_history=workflow_history
-    )
+@role_required('cashier')
+def cashier_dashboard():
+    pending = Application.query.filter_by(current_stage='oic_approved').count()
+    assessed_today = Application.query.filter(
+        Application.cashier_assessed_at >= datetime.utcnow().replace(hour=0, minute=0)
+    ).count()
+    active = Application.query.filter_by(status='active').count()
+    pending_apps = Application.query.filter_by(
+        current_stage='oic_approved'
+    ).order_by(Application.oic_confirmed_at.desc()).all()
+    all_apps = Application.query.filter(
+        Application.status != 'draft'
+    ).order_by(Application.submitted_at.desc()).all()
+    stats = {
+        'pending': pending,
+        'assessed': active,
+        'total': pending + active
+    }
+    return render_template('cashier/dashboard.html',
+                           stats=stats, pending_apps=pending_apps)
 
-@app.route('/admin/scholarship-committee/exception-review', methods=['GET', 'POST'])
+
+@app.route('/cashier/applications')
 @login_required
-@role_required('admin')
-def admin_exception_review():
-    """Review exceptions to standard scholarship process (Step 31)"""
-    if request.method == 'POST':
-        application_id = request.form.get('application_id', type=int)
-        exception_type = request.form.get('exception_type')
-        justification = request.form.get('justification')
-        decision = request.form.get('decision')
-        
-        application = Application.query.get_or_404(application_id)
-        
-        # Log the exception review
-        log_activity('exception_reviewed', 'application', application_id, {
-            'exception_type': exception_type,
-            'justification': justification,
-            'decision': decision
-        })
-        
-        if decision == 'approve':
-            flash('Exception approved. Please proceed with the modified process.', 'success')
-        else:
-            flash('Exception denied. Standard process must be followed.', 'warning')
-        
-        return redirect(url_for('admin_scholarship_committee'))
-    
-    # Get applications that might need exception review
+@role_required('cashier')
+def cashier_applications():
     applications = Application.query.filter(
-        Application.status.notin_(['draft', 'active', 'terminated', 'graduated'])
-    ).all()
-    
-    return render_template('admin/exception_review.html', applications=applications)
+        Application.status != 'draft'
+    ).order_by(Application.submitted_at.desc()).all()
+    return render_template('cashier/applications.html', applications=applications)
 
-@app.route('/admin/enrollment-report')
+
+@app.route('/cashier/application/<int:application_id>', methods=['GET', 'POST'])
 @login_required
-@role_required('admin')
-def admin_enrollment_report():
-    """Generate scholarship report for end of enrollment (Step 24)"""
-    academic_year = request.args.get('academic_year', '')
-    semester = request.args.get('semester', '')
-    
-    query = Application.query.filter(Application.status.in_(['active', 'approved']))
-    
-    if academic_year:
-        query = query.join(Scholarship).filter(Scholarship.academic_year == academic_year)
-    if semester:
-        query = query.join(Scholarship).filter(Scholarship.semester == semester)
-    
-    approved_applications = query.all()
-    
-    # Group by scholarship type
-    by_type = {}
-    for app in approved_applications:
-        stype = app.scholarship.scholarship_type
-        if stype not in by_type:
-            by_type[stype] = []
-        by_type[stype].append(app)
-    
-    return render_template('admin/enrollment_report.html',
-        applications=approved_applications,
-        by_type=by_type,
-        scholarship_types=SCHOLARSHIP_TYPES,
-        academic_year=academic_year,
-        semester=semester
-    )
+@role_required('cashier')
+def cashier_assess(application_id):
+    application = Application.query.get_or_404(application_id)
 
-# ==================== API ROUTES ====================
+    if request.method == 'POST':
+        notes = request.form.get('notes', '')
+        signature_file = request.files.get('signature_file')
+        signature = save_signature_file(signature_file) if signature_file else ''
+        amount = request.form.get('fee_assessment_amount', type=float)
+        old = application.status
+
+        application.cashier_id = current_user.id
+        application.cashier_assessed_at = datetime.utcnow()
+        application.cashier_notes = notes
+        application.cashier_signature = signature
+        application.fee_assessment_amount = amount
+        application.status = 'active'
+        application.current_stage = 'active'
+        application.scholarship.slots_filled += 1
+        log_workflow(application, old, 'active',
+                     f'Assessment printed and signed by Cashier. Fee: {amount}', notes)
+
+        create_notification(application.student_id, 'You are now an Active Scholar!',
+                            'Your fee assessment has been completed. You are now an active scholar!',
+                            'success', url_for('student_application_detail', application_id=application.id))
+        flash('Assessment completed. Scholar is now active.', 'success')
+        db.session.commit()
+        return redirect(url_for('cashier_dashboard'))
+
+    history = WorkflowHistory.query.filter_by(
+        application_id=application_id).order_by(WorkflowHistory.performed_at).all()
+    return render_template('cashier/fee_assessment.html', application=application, history=history)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# OIC ROUTES
+# ═══════════════════════════════════════════════════════════════════════════
+
+@app.route('/oic/dashboard')
+@login_required
+@role_required('oic')
+def oic_dashboard():
+    pending = Application.query.filter_by(current_stage='coordinator_approved').count()
+    confirmed_today = Application.query.filter(
+        Application.oic_approved == True,
+        Application.oic_confirmed_at >= datetime.utcnow().replace(hour=0, minute=0)
+    ).count()
+    # Count ALL confirmed by OIC (including those that moved to Cashier/Active)
+    total_confirmed = Application.query.filter_by(oic_approved=True).count()
+    pending_apps = Application.query.filter_by(
+        current_stage='coordinator_approved'
+    ).order_by(Application.coordinator_approved_at.desc()).all()
+    stats = {
+        'pending': pending,
+        'confirmed_today': confirmed_today,
+        'total_confirmed': total_confirmed
+    }
+    return render_template('oic/dashboard.html', stats=stats, pending_apps=pending_apps)
+
+
+@app.route('/oic/applications')
+@login_required
+@role_required('oic')
+def oic_applications():
+    status_filter = request.args.get('status', 'pending')
+    if status_filter == 'pending':
+        applications = Application.query.filter_by(
+            current_stage='coordinator_approved'
+        ).order_by(Application.coordinator_approved_at.desc()).all()
+    elif status_filter == 'confirmed':
+        applications = Application.query.filter_by(
+            status='oic_approved'
+        ).order_by(Application.oic_confirmed_at.desc()).all()
+    elif status_filter == 'rejected':
+        applications = Application.query.filter_by(
+            status='oic_rejected'
+        ).order_by(Application.updated_at.desc()).all()
+    else:
+        applications = Application.query.filter(
+            Application.current_stage.in_(['coordinator_approved', 'oic_approved', 'oic_rejected'])
+        ).order_by(Application.updated_at.desc()).all()
+    return render_template('oic/applications.html',
+                           applications=applications, status_filter=status_filter)
+
+
+@app.route('/oic/application/<int:application_id>', methods=['GET', 'POST'])
+@login_required
+@role_required('oic')
+def oic_review(application_id):
+    application = Application.query.get_or_404(application_id)
+    documents = Document.query.filter_by(application_id=application_id).all()
+    history = WorkflowHistory.query.filter_by(
+        application_id=application_id).order_by(WorkflowHistory.performed_at).all()
+
+    if request.method == 'POST':
+        action = request.form.get('action')
+        notes = request.form.get('notes', '')
+        signature_file = request.files.get('signature_file')
+        signature = save_signature_file(signature_file) if signature_file else ''
+        old = application.status
+
+        if action == 'confirm':
+            application.oic_id = current_user.id
+            application.oic_confirmed_at = datetime.utcnow()
+            application.oic_notes = notes
+            application.oic_signature = signature
+            application.oic_approved = True
+            application.status = 'oic_approved'
+            application.current_stage = 'oic_approved'
+            log_workflow(application, old, 'oic_approved',
+                         'Scholarship confirmed by OIC (e-sig)', notes)
+
+            # Notify Cashier
+            notify_role('cashier', 'Assessment Ready',
+                        f'Application {application.reference_number} confirmed by OIC. Please prepare assessment.',
+                        'info', url_for('cashier_assess', application_id=application.id))
+            create_notification(application.student_id, 'Scholarship Confirmed!',
+                                'Your scholarship has been confirmed by the OIC!', 'success',
+                                url_for('student_application_detail', application_id=application.id))
+            flash('Scholarship confirmed (e-signed). Forwarded to Cashier.', 'success')
+
+        elif action == 'reject':
+            application.oic_id = current_user.id
+            application.oic_notes = notes
+            application.oic_signature = signature
+            application.oic_approved = False
+            application.status = 'oic_rejected'
+            application.current_stage = 'oic_rejected'
+            log_workflow(application, old, 'oic_rejected', 'Rejected by OIC', notes)
+            create_notification(application.student_id, 'Application Not Confirmed',
+                                f'Your scholarship was not confirmed: {notes}', 'error',
+                                url_for('student_application_detail', application_id=application.id))
+            flash('Application rejected.', 'warning')
+
+        db.session.commit()
+        return redirect(url_for('oic_applications'))
+
+    return render_template('oic/review_application.html',
+                           application=application, documents=documents,
+                           history=history)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# API ROUTES
+# ═══════════════════════════════════════════════════════════════════════════
 
 @app.route('/api/notifications')
 @login_required
 def api_notifications():
-    """Get user notifications"""
-    notifications = Notification.query.filter_by(
+    ns = Notification.query.filter_by(
         user_id=current_user.id
     ).order_by(Notification.created_at.desc()).limit(10).all()
-    
     return jsonify([{
-        'id': n.id,
-        'title': n.title,
-        'message': n.message,
-        'type': n.notification_type,
-        'link': n.link,
-        'is_read': n.is_read,
-        'created_at': n.created_at.isoformat()
-    } for n in notifications])
+        'id': n.id, 'title': n.title, 'message': n.message,
+        'type': n.notification_type, 'link': n.link,
+        'is_read': n.is_read, 'created_at': n.created_at.isoformat()
+    } for n in ns])
 
-@app.route('/api/notification/<int:notification_id>/read', methods=['POST'])
+
+@app.route('/api/notification/<int:nid>/read', methods=['POST'])
 @login_required
-def api_mark_notification_read(notification_id):
-    """Mark notification as read"""
-    notification = Notification.query.get_or_404(notification_id)
-    
-    if notification.user_id != current_user.id:
-        return jsonify({'error': 'Access denied'}), 403
-    
-    notification.is_read = True
-    notification.read_at = datetime.utcnow()
+def api_mark_read(nid):
+    n = Notification.query.get_or_404(nid)
+    if n.user_id != current_user.id:
+        return jsonify({'error': 'Forbidden'}), 403
+    n.is_read = True
+    n.read_at = datetime.utcnow()
     db.session.commit()
-    
     return jsonify({'success': True})
 
-@app.route('/api/ocr/extract', methods=['POST'])
-@login_required
-def api_ocr_extract():
-    """Simulate OCR extraction from uploaded document"""
-    document_type = request.json.get('document_type')
-    ocr_data = simulate_ocr(document_type)
-    return jsonify(ocr_data)
 
-# ==================== FILE SERVING ====================
+# ── File serving ────────────────────────────────────────────────────────────
 
 @app.route('/uploads/<filename>')
 @login_required
 def uploaded_file(filename):
-    """Serve uploaded files"""
     return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
 
-# ==================== ERROR HANDLERS ====================
+
+# ── Error handlers ──────────────────────────────────────────────────────────
 
 @app.errorhandler(404)
 def not_found_error(error):
     return render_template('errors/404.html'), 404
+
 
 @app.errorhandler(500)
 def internal_error(error):
     db.session.rollback()
     return render_template('errors/500.html'), 500
 
-# ==================== CLI COMMANDS ====================
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CLI COMMANDS
+# ═══════════════════════════════════════════════════════════════════════════
 
 @app.cli.command('init-db')
 def init_db():
-    """Initialize the database"""
     db.create_all()
     print('Database initialized.')
 
+
 @app.cli.command('create-admin')
 def create_admin():
-    """Create admin user"""
-    admin = User(
-        email='admin@sams.edu.ph',
-        first_name='System',
-        last_name='Administrator',
-        role='admin',
-        is_active=True,
-        is_verified=True
-    )
+    if User.query.filter_by(email='admin@sams.edu.ph').first():
+        print('Admin already exists.')
+        return
+    admin = User(email='admin@sams.edu.ph', first_name='System',
+                 last_name='Administrator', role='admin',
+                 is_active=True, is_verified=True)
     admin.set_password('admin123')
-    
     db.session.add(admin)
     db.session.commit()
-    print('Admin user created: admin@sams.edu.ph / admin123')
+    print('Admin created: admin@sams.edu.ph / admin123')
+
 
 @app.cli.command('create-sample-data')
 def create_sample_data():
-    """Create sample data based on Section 3.2 scholarship types"""
-    # Create coordinator
-    coord = User(
-        email='coordinator@sams.edu.ph',
-        first_name='Maria',
-        last_name='Santos',
-        role='coordinator',
-        is_active=True,
-        is_verified=True
-    )
-    coord.set_password('coord123')
-    db.session.add(coord)
-    
-    # Create additional role users (interview_panel merged into coordinator)
-    roles_to_create = [
-        ('admissions@sams.edu.ph', 'Anna', 'Cruz', 'admissions'),
+    """Create sample users, scholarship types, and scholarships."""
+    roles = [
+        ('marketing@sams.edu.ph', 'Ana', 'Cruz', 'marketing'),
         ('registrar@sams.edu.ph', 'Jose', 'Reyes', 'registrar'),
-        ('director@sams.edu.ph', 'Elena', 'Torres', 'campus_director'),
-        ('cashier@sams.edu.ph', 'Rosa', 'Mendoza', 'cashier')
+        ('coordinator@sams.edu.ph', 'Maria', 'Santos', 'coordinator'),
+        ('oic@sams.edu.ph', 'Juan', 'Dela Cruz', 'oic'),
+        ('cashier@sams.edu.ph', 'Rosa', 'Mendoza', 'cashier'),
     ]
-    
-    for email, fname, lname, role in roles_to_create:
-        user = User(
-            email=email,
-            first_name=fname,
-            last_name=lname,
-            role=role,
-            is_active=True,
-            is_verified=True
-        )
-        user.set_password('password123')
-        db.session.add(user)
-    
-    # Create sample scholarships based on Section 3.2
-    scholarships = [
-        Scholarship(
-            name='Merit Scholarship - Highest Honors',
-            description='For Senior High School graduates with highest honors, without college credits. Subject to per-term revalidation of grades.',
-            scholarship_type='merit',
-            custom_percentage=100,
-            slots=20,
-            no_failing_grades=True,
-            student_assistance_hours=50,
-            duties_description='Complete 50 hours of Student Assistance Work per term. Maintain specific grade requirements.',
-            academic_year='2025-2026',
-            semester='1st Semester',
-            renewable=True,
-            requires_term_revalidation=True,
-            requires_interview=True,
-            is_active=True,
-            required_documents=json.dumps(REQUIRED_DOCUMENTS['merit']),
-            coverage_levels=json.dumps(COVERAGE_LEVELS['merit'])
-        ),
-        Scholarship(
-            name='Academic Scholarship',
-            description='For existing students with strong academic track records from the previous school year. Renewal per term; subject to per-term revalidation of grades.',
-            scholarship_type='academic',
-            slots=30,
-            min_gpa=1.75,
-            max_gpa=2.00,
-            no_failing_grades=True,
-            student_assistance_hours=50,
-            duties_description='Complete 50 hours of Student Assistance Work per term. Maintain specific grade requirements depending on scholarship level.',
-            academic_year='2025-2026',
-            semester='1st Semester',
-            renewable=True,
-            requires_term_revalidation=True,
-            requires_interview=False,
-            is_active=True,
-            required_documents=json.dumps(REQUIRED_DOCUMENTS['academic']),
-            coverage_levels=json.dumps(COVERAGE_LEVELS['academic'])
-        ),
-        Scholarship(
-            name='Financial Assistance - Indigent',
-            description='For indigent Senior High School graduates. 50% scholarship coverage.',
-            scholarship_type='financial_assistance_indigent',
-            custom_percentage=50,
-            slots=50,
-            no_failing_grades=True,
-            student_assistance_hours=50,
-            duties_description='No failing grades. Complete 50 hours of Student Assistance Work per term.',
-            academic_year='2025-2026',
-            semester='1st Semester',
-            renewable=True,
-            requires_interview=False,
-            is_active=True,
-            required_documents=json.dumps(REQUIRED_DOCUMENTS['financial_assistance_indigent']),
-            coverage_levels=json.dumps(COVERAGE_LEVELS['financial_assistance_indigent'])
-        ),
-        Scholarship(
-            name='Financial Assistance - Working Student',
-            description='For working students with specified monthly income. Subject to per-term revalidation of grades and financial need.',
-            scholarship_type='financial_assistance_working',
-            slots=40,
-            max_monthly_income=25000,
-            no_failing_grades=True,
-            student_assistance_hours=50,
-            duties_description='No failing grades. Complete 50 hours of Student Assistance Work per term.',
-            max_residency_years=7,
-            max_residency_terms=1,
-            academic_year='2025-2026',
-            semester='1st Semester',
-            renewable=True,
-            requires_term_revalidation=True,
-            requires_interview=False,
-            is_active=True,
-            required_documents=json.dumps(REQUIRED_DOCUMENTS['financial_assistance_working']),
-            coverage_levels=json.dumps(COVERAGE_LEVELS['financial_assistance_working'])
-        ),
-        Scholarship(
-            name='Partnership Scholarship - LGU',
-            description='For constituents endorsed by Local Government Units with existing MOU/MOA partnership.',
-            scholarship_type='partnership_lgu',
-            custom_percentage=50,
-            slots=25,
-            no_failing_grades=True,
-            partner_agency='LGU',
-            duties_description='No failing grades. Complete the program within the allotted time.',
-            academic_year='2025-2026',
-            semester='1st Semester',
-            renewable=True,
-            requires_interview=True,
-            is_active=True,
-            required_documents=json.dumps(REQUIRED_DOCUMENTS['partnership']),
-            coverage_levels=json.dumps(COVERAGE_LEVELS['partnership_lgu'])
-        ),
-        Scholarship(
-            name='Promotional Scholarship Grant',
-            description='For eligible students as defined by approved campaign terms. Offered within a specific promotional period.',
-            scholarship_type='promotional',
-            slots=15,
-            requires_finance_approval=True,
-            duties_description='Duties depend on the terms and conditions of the approved campaign or grant.',
-            academic_year='2025-2026',
-            semester='1st Semester',
-            renewable=False,
-            requires_interview=False,
-            is_active=True,
-            required_documents=json.dumps(REQUIRED_DOCUMENTS['promotional']),
-            coverage_levels=json.dumps(COVERAGE_LEVELS['promotional'])
-        )
-    ]
-    
-    for s in scholarships:
-        db.session.add(s)
-    
-    db.session.commit()
-    print('Sample data created with all scholarship types from Section 3.2.')
+    for email, fn, ln, role in roles:
+        if not User.query.filter_by(email=email).first():
+            u = User(email=email, first_name=fn, last_name=ln,
+                     role=role, is_active=True, is_verified=True)
+            u.set_password('password123')
+            db.session.add(u)
 
-# ==================== MAIN ====================
+    # Create Scholarship Types from constants
+    types_data = [
+        ('academic', 'Academic Scholarship', '20-100% discount for students with strong grades. Maintaining grade required. Interview with Scholarship Coordinator.', REQUIRED_DOCUMENTS.get('academic', [])),
+        ('financial_indigent', 'Financial Assistance – Indigent', '50% discount for indigent students. No maintaining grade but no failing subjects. Interview required.', REQUIRED_DOCUMENTS.get('financial_indigent', [])),
+        ('financial_working', 'Financial Assistance – Working Student', '30-50% discount for working students. No maintaining grade but no failing subjects. Interview required.', REQUIRED_DOCUMENTS.get('financial_working', [])),
+        ('partnership_hizon', 'Partnership – Hizon', '60% discount from Hizon Foundation. No maintaining grade but no failing subjects.', REQUIRED_DOCUMENTS.get('partnership', [])),
+        ('partnership_calalag', 'Partnership – Calalag', '50% discount from Calalag Foundation. No maintaining grade but no failing subjects.', REQUIRED_DOCUMENTS.get('partnership', [])),
+        ('partnership_nbi', 'Partnership – NBI', '50% discount for NBI dependents/staff. No maintaining grade but no failing subjects.', REQUIRED_DOCUMENTS.get('partnership', [])),
+        ('partnership_pnp', 'Partnership – PNP', '50% discount for PNP dependents/staff. No maintaining grade but no failing subjects.', REQUIRED_DOCUMENTS.get('partnership', [])),
+    ]
+
+    type_map = {}
+    for code, name, desc, docs in types_data:
+        st = ScholarshipType.query.filter_by(code=code).first()
+        if not st:
+            rules = SCHOLARSHIP_RULES.get(code, {})
+            st = ScholarshipType(
+                code=code,
+                name=name,
+                description=desc,
+                min_percentage=rules.get('min_percentage', 50),
+                max_percentage=rules.get('max_percentage', 100),
+                maintaining_grade=rules.get('maintaining_grade'),
+                no_failing_grade=rules.get('no_failing', True),
+                requires_interview=rules.get('requires_interview', False),
+                required_documents=json.dumps(docs),
+                is_active=True
+            )
+            db.session.add(st)
+            db.session.flush()
+        type_map[code] = st.id
+
+    # Create sample scholarships linked to types
+    scholarships_data = [
+        ('Academic Scholarship', 'academic'),
+        ('Financial Assistance – Indigent', 'financial_indigent'),
+        ('Financial Assistance – Working Student', 'financial_working'),
+        ('Partnership – Hizon', 'partnership_hizon'),
+        ('Partnership – Calalag', 'partnership_calalag'),
+        ('Partnership – NBI', 'partnership_nbi'),
+        ('Partnership – PNP', 'partnership_pnp'),
+    ]
+
+    for name, code in scholarships_data:
+        if not Scholarship.query.filter_by(name=name).first():
+            rules = SCHOLARSHIP_RULES.get(code, {})
+            s = Scholarship(
+                name=name,
+                description=rules.get('description', ''),
+                scholarship_type=code,
+                type_id=type_map.get(code),
+                coverage_percentage=rules.get('max_percentage', 100),
+                min_percentage=rules.get('min_percentage', 0),
+                max_percentage=rules.get('max_percentage', 100),
+                maintaining_grade=rules.get('maintaining_grade'),
+                no_failing_grade=rules.get('no_failing', True),
+                requires_interview=rules.get('requires_interview', False),
+                slots=50,
+                is_active=True
+            )
+            db.session.add(s)
+
+    db.session.commit()
+    print('Sample data created with all 7 scholarship types.')
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 
 if __name__ == '__main__':
     with app.app_context():
         db.create_all()
+        from sqlalchemy import inspect as sa_inspect, text as sa_text
+        inspector = sa_inspect(db.engine)
+        existing_cols = {c['name'] for c in inspector.get_columns('applications')}
+        new_cols = [
+            ('agreement_file', 'VARCHAR(500)'),
+            ('agreement_sent_at', 'DATETIME'),
+            ('signed_agreement_file', 'VARCHAR(500)'),
+            ('signed_agreement_uploaded_at', 'DATETIME'),
+        ]
+        with db.engine.begin() as conn:
+            for col, col_type in new_cols:
+                if col not in existing_cols:
+                    conn.execute(sa_text(f'ALTER TABLE applications ADD COLUMN {col} {col_type}'))
     app.run(debug=True)

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Applications for Confirmation{% endblock %}
+{% block page_title %}Applications for Confirmation{% endblock %}
+
+{% block content %}
+<div class="dashboard-card">
+    <div class="card-header">
+        <h3><i class="fas fa-check-double"></i> Applications</h3>
+        <div class="filter-group">
+            <a href="{{ url_for('oic_applications', status='pending') }}" class="btn btn-sm {% if status_filter == 'pending' %}btn-primary{% else %}btn-outline{% endif %}">Pending</a>
+            <a href="{{ url_for('oic_applications', status='confirmed') }}" class="btn btn-sm {% if status_filter == 'confirmed' %}btn-primary{% else %}btn-outline{% endif %}">Confirmed</a>
+            <a href="{{ url_for('oic_applications', status='rejected') }}" class="btn btn-sm {% if status_filter == 'rejected' %}btn-primary{% else %}btn-outline{% endif %}">Rejected</a>
+            <a href="{{ url_for('oic_applications', status='all') }}" class="btn btn-sm {% if status_filter == 'all' %}btn-primary{% else %}btn-outline{% endif %}">All</a>
+        </div>
+    </div>
+    <div class="card-body">
+        {% if applications %}
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Reference</th>
+                        <th>Student</th>
+                        <th>Scholarship</th>
+                        <th>Discount</th>
+                        <th>Status</th>
+                        <th>Date</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for app in applications %}
+                    <tr>
+                        <td><strong>{{ app.reference_number }}</strong></td>
+                        <td>{{ app.applicant.full_name }}</td>
+                        <td>{{ app.scholarship.name }}</td>
+                        <td><span class="badge badge-info">{{ app.coverage_percentage }}%</span></td>
+                        <td>
+                            {% if app.status == 'coordinator_approved' %}
+                            <span class="badge badge-warning">Pending</span>
+                            {% elif app.status == 'oic_approved' %}
+                            <span class="badge badge-success">Confirmed</span>
+                            {% elif app.status == 'oic_rejected' %}
+                            <span class="badge badge-danger">Rejected</span>
+                            {% else %}
+                            <span class="badge badge-secondary">{{ app.status_label }}</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ app.updated_at|ph_date }}</td>
+                        <td>
+                            <a href="{{ url_for('oic_review', application_id=app.id) }}" class="btn btn-primary btn-sm">
+                                <i class="fas fa-eye"></i> View
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <i class="fas fa-inbox"></i>
+            <p>No applications found.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

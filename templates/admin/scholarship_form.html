@@ -1,294 +1,130 @@
 {% extends "base.html" %}
-
 {% block title %}{{ 'Edit' if scholarship else 'New' }} Scholarship{% endblock %}
 {% block page_title %}{{ 'Edit' if scholarship else 'Create' }} Scholarship{% endblock %}
 
 {% block content %}
-<div class="scholarship-form-page">
-    <div class="form-card large">
-        <form method="POST" action="{{ url_for('admin_edit_scholarship', scholarship_id=scholarship.id) if scholarship else url_for('admin_new_scholarship') }}">
-            <!-- Scholarship Type Selection -->
-            <div class="form-section">
-                <h3><i class="fas fa-tag"></i> Scholarship Type (Section 3.2)</h3>
-                
-                <div class="form-group">
-                    <label for="scholarship_type">Type *</label>
-                    <select id="scholarship_type" name="scholarship_type" required onchange="updateFormFields()">
-                        <option value="">Select scholarship type</option>
-                        {% for key, label in scholarship_types.items() %}
-                        <option value="{{ key }}" {{ 'selected' if scholarship and scholarship.scholarship_type == key }}>{{ label }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                
-                <div class="info-box" id="type-description">
-                    <p>Select a scholarship type to see eligibility criteria and coverage benefits.</p>
-                </div>
-            </div>
-            
-            <!-- Basic Information -->
-            <div class="form-section">
-                <h3><i class="fas fa-info-circle"></i> Basic Information</h3>
-                
-                <div class="form-group">
-                    <label for="name">Scholarship Name *</label>
-                    <input type="text" id="name" name="name" required value="{{ scholarship.name if scholarship else '' }}" placeholder="e.g., Merit Scholarship - Highest Honors">
-                </div>
-                
-                <div class="form-group">
-                    <label for="description">Description</label>
-                    <textarea id="description" name="description" rows="3" placeholder="Describe the scholarship program, eligibility, and terms...">{{ scholarship.description if scholarship else '' }}</textarea>
-                </div>
-                
-                <div class="form-row">
+<div class="dashboard-card">
+    <div class="card-body">
+        <form method="POST">
+            <div class="row">
+                <div class="col-md-6">
                     <div class="form-group">
-                        <label for="custom_percentage">Coverage Percentage (%)</label>
-                        <input type="number" id="custom_percentage" name="custom_percentage" step="1" min="0" max="100" value="{{ scholarship.custom_percentage if scholarship and scholarship.custom_percentage else '' }}" placeholder="For MOU/custom grants">
-                        <span class="form-hint">Leave blank if coverage is determined by eligibility criteria</span>
+                        <label for="name">Scholarship Name <span class="required">*</span></label>
+                        <input type="text" name="name" id="name" class="form-control" value="{{ scholarship.name if scholarship else '' }}" required>
                     </div>
+                </div>
+                <div class="col-md-6">
                     <div class="form-group">
-                        <label for="currency">Currency</label>
-                        <select id="currency" name="currency">
-                            <option value="PHP" {{ 'selected' if not scholarship or scholarship.currency == 'PHP' }}>PHP</option>
+                        <label for="type_id">Type <span class="required">*</span></label>
+                        <select name="type_id" id="type_id" class="form-control" required>
+                            <option value="">Select Type</option>
+                            {% for t in scholarship_types %}
+                            <option value="{{ t.id }}" 
+                                    data-min="{{ t.min_percentage }}" 
+                                    data-max="{{ t.max_percentage }}"
+                                    data-grade="{{ t.maintaining_grade or '' }}"
+                                    data-interview="{{ 'true' if t.requires_interview else 'false' }}"
+                                    data-nofail="{{ 'true' if t.no_failing_grade else 'false' }}"
+                                    {% if scholarship and scholarship.type_id == t.id %}selected{% endif %}>
+                                {{ t.name }}
+                            </option>
+                            {% endfor %}
                         </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="slots">Available Slots *</label>
-                        <input type="number" id="slots" name="slots" required value="{{ scholarship.slots if scholarship else '10' }}" min="1">
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Eligibility Criteria -->
-            <div class="form-section">
-                <h3><i class="fas fa-check-circle"></i> Eligibility Criteria</h3>
-                
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="min_gpa">Minimum Average GPA (1.0 = Highest)</label>
-                        <input type="number" id="min_gpa" name="min_gpa" step="0.01" min="1.0" max="5.0" value="{{ scholarship.min_gpa if scholarship else '' }}" placeholder="e.g., 1.25">
-                    </div>
-                    <div class="form-group">
-                        <label for="max_gpa">Maximum Allowable Grade</label>
-                        <input type="number" id="max_gpa" name="max_gpa" step="0.01" min="1.0" max="5.0" value="{{ scholarship.max_gpa if scholarship else '' }}" placeholder="e.g., 2.00">
-                        <span class="form-hint">No grade lower than this value</span>
-                    </div>
-                </div>
-                
-                <div class="form-group">
-                    <label class="checkbox-label">
-                        <input type="checkbox" name="no_failing_grades" {{ 'checked' if not scholarship or scholarship.no_failing_grades }}>
-                        <span class="checkmark"></span>
-                        No Failing Grades Required
-                    </label>
-                </div>
-                
-                <div class="form-row" id="income-fields">
-                    <div class="form-group">
-                        <label for="max_monthly_income">Maximum Monthly Income (PHP)</label>
-                        <input type="number" id="max_monthly_income" name="max_monthly_income" value="{{ scholarship.max_monthly_income if scholarship else '' }}" placeholder="e.g., 25000">
-                    </div>
-                    <div class="form-group">
-                        <label for="min_monthly_income">Minimum Monthly Income (PHP)</label>
-                        <input type="number" id="min_monthly_income" name="min_monthly_income" value="{{ scholarship.min_monthly_income if scholarship else '' }}" placeholder="For working students">
+                        <small class="text-muted">
+                            <a href="{{ url_for('admin_scholarship_types') }}">Manage scholarship types</a>
+                        </small>
                     </div>
                 </div>
             </div>
-            
-            <!-- Scholar Duties -->
-            <div class="form-section">
-                <h3><i class="fas fa-tasks"></i> Scholar's Duties</h3>
-                
-                <div class="form-row">
+
+            <div class="row">
+                <div class="col-md-4">
                     <div class="form-group">
-                        <label for="assistance_hours">Student Assistance Hours per Term</label>
-                        <input type="number" id="assistance_hours" name="assistance_hours" value="{{ scholarship.student_assistance_hours if scholarship else '50' }}" min="0">
-                        <span class="form-hint">Default: 50 hours per term</span>
+                        <label for="coverage_percentage">Coverage Percentage (%) <span class="required">*</span></label>
+                        <input type="number" name="coverage_percentage" id="coverage_percentage" class="form-control" min="1" max="100" value="{{ scholarship.coverage_percentage if scholarship else '' }}" required>
                     </div>
                 </div>
-                
-                <div class="form-group">
-                    <label for="duties_description">Additional Duties Description</label>
-                    <textarea id="duties_description" name="duties_description" rows="3" placeholder="Describe scholar duties and requirements...">{{ scholarship.duties_description if scholarship else '' }}</textarea>
-                </div>
-                
-                <div class="form-row">
+                <div class="col-md-4">
                     <div class="form-group">
-                        <label for="max_residency_years">Maximum Residency (Years)</label>
-                        <input type="number" id="max_residency_years" name="max_residency_years" value="{{ scholarship.max_residency_years if scholarship else '' }}" placeholder="e.g., 7">
+                        <label for="maintaining_grade">Maintaining Grade</label>
+                        <input type="number" name="maintaining_grade" id="maintaining_grade" class="form-control" step="0.01" min="0" max="4" value="{{ scholarship.maintaining_grade if scholarship and scholarship.maintaining_grade else '' }}">
+                        <small class="text-muted">e.g., 1.75 (leave blank for none)</small>
                     </div>
+                </div>
+                <div class="col-md-4">
                     <div class="form-group">
-                        <label for="max_residency_terms">Additional Terms</label>
-                        <input type="number" id="max_residency_terms" name="max_residency_terms" value="{{ scholarship.max_residency_terms if scholarship else '' }}" placeholder="e.g., 1">
+                        <label for="slots">Max Slots</label>
+                        <input type="number" name="slots" id="slots" class="form-control" min="0" value="{{ scholarship.slots if scholarship and scholarship.slots else '' }}">
+                        <small class="text-muted">0 or blank = unlimited</small>
                     </div>
                 </div>
             </div>
-            
-            <!-- Partnership Information -->
-            <div class="form-section" id="partnership-section" style="display: none;">
-                <h3><i class="fas fa-handshake"></i> Partnership Information</h3>
-                
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="partner_agency">Partner Agency</label>
-                        <select id="partner_agency" name="partner_agency">
-                            <option value="">Select agency</option>
-                            <option value="AFP" {{ 'selected' if scholarship and scholarship.partner_agency == 'AFP' }}>Armed Forces of the Philippines (AFP)</option>
-                            <option value="NBI" {{ 'selected' if scholarship and scholarship.partner_agency == 'NBI' }}>National Bureau of Investigation (NBI)</option>
-                            <option value="PNP" {{ 'selected' if scholarship and scholarship.partner_agency == 'PNP' }}>Philippine National Police (PNP)</option>
-                            <option value="LGU" {{ 'selected' if scholarship and scholarship.partner_agency == 'LGU' }}>Local Government Unit (LGU)</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="mou_reference">MOU/MOA Reference</label>
-                        <input type="text" id="mou_reference" name="mou_reference" value="{{ scholarship.mou_moa_reference if scholarship else '' }}" placeholder="Reference number">
-                    </div>
-                </div>
+
+            <div class="form-group">
+                <label for="description">Description</label>
+                <textarea name="description" id="description" class="form-control" rows="3">{{ scholarship.description if scholarship else '' }}</textarea>
             </div>
-            
-            <!-- Schedule -->
-            <div class="form-section">
-                <h3><i class="fas fa-calendar"></i> Application Period</h3>
-                
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="application_start">Start Date</label>
-                        <input type="date" id="application_start" name="application_start" value="{{ scholarship.application_start.strftime('%Y-%m-%d') if scholarship and scholarship.application_start else '' }}">
-                    </div>
-                    <div class="form-group">
-                        <label for="application_end">End Date</label>
-                        <input type="date" id="application_end" name="application_end" value="{{ scholarship.application_end.strftime('%Y-%m-%d') if scholarship and scholarship.application_end else '' }}">
-                    </div>
-                </div>
-                
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="academic_year">Academic Year</label>
-                        <input type="text" id="academic_year" name="academic_year" value="{{ scholarship.academic_year if scholarship else '' }}" placeholder="e.g., 2025-2026">
-                    </div>
-                    <div class="form-group">
-                        <label for="semester">Semester</label>
-                        <select id="semester" name="semester">
-                            <option value="">Select semester</option>
-                            <option value="1st Semester" {{ 'selected' if scholarship and scholarship.semester == '1st Semester' }}>1st Semester</option>
-                            <option value="2nd Semester" {{ 'selected' if scholarship and scholarship.semester == '2nd Semester' }}>2nd Semester</option>
-                            <option value="Summer" {{ 'selected' if scholarship and scholarship.semester == 'Summer' }}>Summer</option>
-                            <option value="Full Year" {{ 'selected' if scholarship and scholarship.semester == 'Full Year' }}>Full Year</option>
-                        </select>
-                    </div>
-                </div>
+
+            <div class="form-group">
+                <label for="requirements">Requirements</label>
+                <textarea name="requirements" id="requirements" class="form-control" rows="3">{{ scholarship.requirements if scholarship else '' }}</textarea>
             </div>
-            
-            <!-- Renewal Settings -->
-            <div class="form-section">
-                <h3><i class="fas fa-sync"></i> Renewal Settings</h3>
-                
-                <div class="form-group">
-                    <label class="checkbox-label">
-                        <input type="checkbox" name="renewable" {{ 'checked' if not scholarship or scholarship.renewable }}>
-                        <span class="checkmark"></span>
-                        This scholarship is renewable
-                    </label>
-                </div>
-                
-                <div class="form-group">
-                    <label class="checkbox-label">
-                        <input type="checkbox" name="requires_revalidation" {{ 'checked' if not scholarship or scholarship.requires_term_revalidation }}>
-                        <span class="checkmark"></span>
-                        Subject to per-term revalidation of grades
-                    </label>
-                </div>
-                
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="renewal_min_gpa">Renewal Minimum GPA</label>
-                        <input type="number" id="renewal_min_gpa" name="renewal_min_gpa" step="0.01" min="1.0" max="5.0" value="{{ scholarship.renewal_min_gpa if scholarship else '' }}">
-                    </div>
-                </div>
-                
-                <div class="form-group">
-                    <label for="renewal_conditions">Renewal Conditions</label>
-                    <textarea id="renewal_conditions" name="renewal_conditions" rows="2" placeholder="Additional requirements for renewal...">{{ scholarship.renewal_conditions if scholarship else '' }}</textarea>
-                </div>
-            </div>
-            
-            <!-- Additional Settings -->
-            <div class="form-section">
-                <h3><i class="fas fa-cog"></i> Additional Settings</h3>
-                
-                <div class="form-row">
+
+            <div class="row">
+                <div class="col-md-4">
                     <div class="form-group">
                         <label class="checkbox-label">
-                            <input type="checkbox" name="requires_interview" {{ 'checked' if scholarship and scholarship.requires_interview }}>
-                            <span class="checkmark"></span>
-                            Requires Interview Assessment
-                        </label>
-                    </div>
-                    <div class="form-group">
-                        <label class="checkbox-label">
-                            <input type="checkbox" name="requires_finance_approval" {{ 'checked' if scholarship and scholarship.requires_finance_approval }}>
-                            <span class="checkmark"></span>
-                            Requires Finance Approval (for promotional grants)
+                            <input type="checkbox" name="requires_interview" {% if scholarship and scholarship.requires_interview %}checked{% endif %}>
+                            Requires Interview
                         </label>
                     </div>
                 </div>
-                
-                <div class="form-group">
-                    <label class="checkbox-label">
-                        <input type="checkbox" name="is_active" {{ 'checked' if not scholarship or scholarship.is_active }}>
-                        <span class="checkmark"></span>
-                        Active (accepting applications)
-                    </label>
+                <div class="col-md-4">
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" name="no_failing_grade" {% if scholarship and scholarship.no_failing_grade %}checked{% endif %}>
+                            No Failing Grade Required
+                        </label>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" name="is_active" {% if not scholarship or scholarship.is_active %}checked{% endif %}>
+                            Active
+                        </label>
+                    </div>
                 </div>
             </div>
-            
-            <!-- Actions -->
+
             <div class="form-actions">
-                <a href="{{ url_for('admin_scholarships') }}" class="btn btn-outline">
-                    <i class="fas fa-arrow-left"></i> Cancel
-                </a>
-                <button type="submit" class="btn btn-primary">
-                    <i class="fas fa-save"></i> {{ 'Update' if scholarship else 'Create' }} Scholarship
-                </button>
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> {{ 'Update' if scholarship else 'Create' }} Scholarship</button>
+                <a href="{{ url_for('admin_scholarships') }}" class="btn btn-outline">Cancel</a>
             </div>
         </form>
     </div>
 </div>
 
-<script>
-function updateFormFields() {
-    const type = document.getElementById('scholarship_type').value;
-    const partnershipSection = document.getElementById('partnership-section');
-    const incomeFields = document.getElementById('income-fields');
-    const descriptionBox = document.getElementById('type-description');
-    
-    if (type.startsWith('partnership_')) {
-        partnershipSection.style.display = 'block';
-    } else {
-        partnershipSection.style.display = 'none';
-    }
-    
-    if (type.includes('financial_assistance')) {
-        incomeFields.style.display = 'flex';
-    } else {
-        incomeFields.style.display = 'none';
-    }
-    
-    const descriptions = {
-        'merit': '<strong>Merit Scholarship:</strong> For SHS graduates with high/highest honors. Coverage: 100% (Highest Honors) or 50% (High Honors). Requires 50 hours of Student Assistance Work per term.',
-        'academic': '<strong>Academic Scholarship:</strong> For existing students with strong academic records. Coverage: 100% (Avg 1.25), 50% (Avg 1.50), or 20% (Avg 1.75). Subject to per-term revalidation.',
-        'financial_assistance_indigent': '<strong>Financial Assistance (Indigent):</strong> For indigent SHS graduates. 50% scholarship coverage. No failing grades required.',
-        'financial_assistance_working': '<strong>Financial Assistance (Working Student):</strong> For working students. Coverage: 50% (≤₱17,500), 40% (₱20,000-22,499), 30% (₱22,500-25,000). Max residency: 7 years and 1 term.',
-        'partnership_afp': '<strong>Partnership (AFP):</strong> For AFP dependents or personnel. Coverage based on MOU/MOA.',
-        'partnership_nbi': '<strong>Partnership (NBI):</strong> For NBI dependents or personnel. Coverage based on MOU/MOA.',
-        'partnership_pnp': '<strong>Partnership (PNP):</strong> For PNP dependents or personnel. Coverage based on MOU/MOA.',
-        'partnership_lgu': '<strong>Partnership (LGU):</strong> For LGU constituents. 50% scholarship coverage.',
-        'promotional': '<strong>Promotional Scholarship Grant:</strong> Per campaign terms. Requires Finance approval.'
-    };
-    
-    descriptionBox.innerHTML = descriptions[type] || '<p>Select a scholarship type to see eligibility criteria and coverage benefits.</p>';
-}
+<div id="typeRules" class="dashboard-card mt-3" style="display:none;">
+    <div class="card-header"><h3><i class="fas fa-info-circle"></i> Type Default Rules</h3></div>
+    <div class="card-body"><pre id="rulesDisplay" style="background:#f8f9fa;padding:1rem;border-radius:4px;"></pre></div>
+</div>
 
-document.addEventListener('DOMContentLoaded', updateFormFields);
+<script>
+const rules = {{ scholarship_rules | tojson }};
+document.getElementById('scholarship_type').addEventListener('change', function() {
+    const r = rules[this.value];
+    const box = document.getElementById('typeRules');
+    if (r) {
+        box.style.display = 'block';
+        document.getElementById('rulesDisplay').textContent = JSON.stringify(r, null, 2);
+        document.getElementById('coverage_percentage').value = r.max_percentage || r.min_percentage || '';
+        if (r.maintaining_grade) document.getElementById('maintaining_grade').value = r.maintaining_grade;
+        document.querySelector('[name="requires_interview"]').checked = r.requires_interview || false;
+        document.querySelector('[name="no_failing_grade"]').checked = r.no_failing || false;
+    } else {
+        box.style.display = 'none';
+    }
+});
 </script>
 {% endblock %}

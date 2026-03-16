@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}OIC Dashboard{% endblock %}
+{% block page_title %}OIC Dashboard{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+    <div class="stat-card warning">
+        <div class="stat-icon"><i class="fas fa-clock"></i></div>
+        <div class="stat-details">
+            <span class="stat-value">{{ stats.pending }}</span>
+            <span class="stat-label">Pending Confirmation</span>
+        </div>
+    </div>
+    <div class="stat-card success">
+        <div class="stat-icon"><i class="fas fa-check-circle"></i></div>
+        <div class="stat-details">
+            <span class="stat-value">{{ stats.confirmed_today }}</span>
+            <span class="stat-label">Confirmed Today</span>
+        </div>
+    </div>
+    <div class="stat-card primary">
+        <div class="stat-icon"><i class="fas fa-check-double"></i></div>
+        <div class="stat-details">
+            <span class="stat-value">{{ stats.total_confirmed }}</span>
+            <span class="stat-label">Total Confirmed</span>
+        </div>
+    </div>
+</div>
+
+<div class="dashboard-card" style="margin-top:1.5rem;">
+    <div class="card-header">
+        <h3><i class="fas fa-clock"></i> Pending Confirmation</h3>
+        <a href="{{ url_for('oic_applications') }}" class="btn btn-outline btn-sm">View All</a>
+    </div>
+    <div class="card-body">
+        {% if pending_apps %}
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Reference</th>
+                        <th>Student</th>
+                        <th>Scholarship</th>
+                        <th>Discount</th>
+                        <th>Coordinator Approved</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for app in pending_apps[:10] %}
+                    <tr>
+                        <td><strong>{{ app.reference_number }}</strong></td>
+                        <td>{{ app.applicant.full_name }}</td>
+                        <td>{{ app.scholarship.name }}</td>
+                        <td><span class="badge badge-success">{{ app.coverage_percentage }}%</span></td>
+                        <td>{{ app.coordinator_approved_at|ph_date }}</td>
+                        <td>
+                            <a href="{{ url_for('oic_review', application_id=app.id) }}" class="btn btn-primary btn-sm">
+                                <i class="fas fa-check-double"></i> Review
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <i class="fas fa-check-circle"></i>
+            <p>No applications pending confirmation.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

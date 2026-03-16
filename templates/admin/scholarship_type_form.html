@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if scholarship_type else 'New' }} Scholarship Type{% endblock %}
+{% block page_title %}{{ 'Edit' if scholarship_type else 'Create' }} Scholarship Type{% endblock %}
+
+{% block content %}
+<div class="dashboard-card">
+    <div class="card-body">
+        <form method="POST">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label for="code">Type Code <span class="required">*</span></label>
+                        <input type="text" name="code" id="code" class="form-control" 
+                               value="{{ scholarship_type.code if scholarship_type else '' }}" 
+                               {% if scholarship_type %}readonly{% endif %} required
+                               placeholder="e.g., academic, partnership_hizon">
+                        <small class="text-muted">Unique identifier (lowercase, no spaces). Cannot be changed after creation.</small>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label for="name">Display Name <span class="required">*</span></label>
+                        <input type="text" name="name" id="name" class="form-control" 
+                               value="{{ scholarship_type.name if scholarship_type else '' }}" required
+                               placeholder="e.g., Academic Scholarship">
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="description">Description</label>
+                <textarea name="description" id="description" class="form-control" rows="2"
+                          placeholder="Brief description of this scholarship type">{{ scholarship_type.description if scholarship_type else '' }}</textarea>
+            </div>
+
+            <div class="row">
+                <div class="col-md-3">
+                    <div class="form-group">
+                        <label for="min_percentage">Min Coverage (%)</label>
+                        <input type="number" name="min_percentage" id="min_percentage" class="form-control" 
+                               min="0" max="100" value="{{ scholarship_type.min_percentage if scholarship_type else '0' }}">
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="form-group">
+                        <label for="max_percentage">Max Coverage (%)</label>
+                        <input type="number" name="max_percentage" id="max_percentage" class="form-control" 
+                               min="0" max="100" value="{{ scholarship_type.max_percentage if scholarship_type else '100' }}">
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="form-group">
+                        <label for="maintaining_grade">Maintaining Grade</label>
+                        <input type="number" name="maintaining_grade" id="maintaining_grade" class="form-control" 
+                               step="0.01" min="0" max="5" 
+                               value="{{ scholarship_type.maintaining_grade if scholarship_type and scholarship_type.maintaining_grade else '' }}"
+                               placeholder="e.g., 1.75">
+                        <small class="text-muted">Leave blank for none</small>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="form-group" style="padding-top: 2rem;">
+                        <label class="checkbox-label">
+                            <input type="checkbox" name="is_active" {% if not scholarship_type or scholarship_type.is_active %}checked{% endif %}>
+                            Active
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" name="requires_interview" {% if scholarship_type and scholarship_type.requires_interview %}checked{% endif %}>
+                            Requires Interview
+                        </label>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" name="no_failing_grade" {% if not scholarship_type or scholarship_type.no_failing_grade %}checked{% endif %}>
+                            No Failing Grade Required
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="required_documents">Required Documents</label>
+                <textarea name="required_documents" id="required_documents" class="form-control" rows="3"
+                          placeholder="List required documents, one per line">{{ scholarship_type.required_documents if scholarship_type else '' }}</textarea>
+                <small class="text-muted">Enter each required document on a new line</small>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i> {{ 'Update' if scholarship_type else 'Create' }} Type
+                </button>
+                <a href="{{ url_for('admin_scholarship_types') }}" class="btn btn-outline">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

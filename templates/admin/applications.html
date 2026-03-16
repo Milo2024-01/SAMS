@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}All Applications{% endblock %}
+{% block page_title %}All Applications{% endblock %}
+
+{% block content %}
+<div class="dashboard-card">
+    <div class="card-header">
+        <h3><i class="fas fa-list"></i> Applications</h3>
+        <div class="filter-group">
+            <a href="{{ url_for('admin_applications') }}" class="btn btn-sm {% if not request.args.get('status') %}btn-primary{% else %}btn-outline{% endif %}">All</a>
+            <a href="{{ url_for('admin_applications', status='coordinator_approved') }}" class="btn btn-sm {% if request.args.get('status') == 'coordinator_approved' %}btn-primary{% else %}btn-outline{% endif %}">Pending</a>
+            <a href="{{ url_for('admin_applications', status='oic_approved') }}" class="btn btn-sm {% if request.args.get('status') == 'oic_approved' %}btn-primary{% else %}btn-outline{% endif %}">Confirmed</a>
+            <a href="{{ url_for('admin_applications', status='active') }}" class="btn btn-sm {% if request.args.get('status') == 'active' %}btn-primary{% else %}btn-outline{% endif %}">Active</a>
+        </div>
+    </div>
+    <div class="card-body">
+        {% if applications %}
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead><tr><th>Ref #</th><th>Applicant</th><th>Scholarship</th><th>Type</th><th>Coverage</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                    {% for app in applications %}
+                    <tr>
+                        <td>{{ app.reference_number }}</td>
+                        <td>{{ app.applicant.full_name }}</td>
+                        <td>{{ app.scholarship.name }}</td>
+                        <td>{{ app.scholarship.scholarship_type }}</td>
+                        <td>{{ app.coverage_percentage or '-' }}{% if app.coverage_percentage %}%{% endif %}</td>
+                        <td><span class="status-badge status-{{ app.status }}">{{ app.status_label }}</span></td>
+                        <td>
+                            <a href="{{ url_for('admin_review', application_id=app.id) }}" class="btn btn-sm btn-primary" title="Review"><i class="fas fa-eye"></i></a>
+                            {% if app.status not in ['active', 'cancelled', 'draft'] %}
+                            <form action="{{ url_for('admin_cancel_application', application_id=app.id) }}" method="POST" style="display:inline;" onsubmit="return confirm('Are you sure you want to cancel this application? This will reset the student\'s application so they can reapply.');">
+                                <button type="submit" class="btn btn-sm btn-danger" title="Cancel Application"><i class="fas fa-ban"></i></button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state"><i class="fas fa-inbox"></i><h4>No applications found</h4></div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

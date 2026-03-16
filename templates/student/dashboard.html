@@ -1,83 +1,55 @@
 {% extends "base.html" %}
-
 {% block title %}Student Dashboard{% endblock %}
 {% block page_title %}Dashboard{% endblock %}
 
 {% block content %}
 <div class="dashboard">
-    <!-- Welcome Section -->
     <div class="welcome-section">
         <div class="welcome-text">
-            <h2>Welcome back, {{ current_user.first_name }}! 👋</h2>
+            <h2>Welcome back, {{ current_user.first_name }}!</h2>
             <p>Track your scholarship applications and manage your academic journey.</p>
         </div>
-        <a href="{{ url_for('student_scholarships') }}" class="btn btn-primary">
-            <i class="fas fa-plus"></i> Apply for Scholarship
-        </a>
+        <a href="{{ url_for('student_scholarships') }}" class="btn btn-primary"><i class="fas fa-plus"></i> Apply for Scholarship</a>
     </div>
-    
-    <!-- Stats Cards -->
+
     <div class="stats-grid">
         <div class="stat-card">
-            <div class="stat-icon blue">
-                <i class="fas fa-file-alt"></i>
-            </div>
-            <div class="stat-info">
-                <h3>{{ applications|length }}</h3>
-                <p>Total Applications</p>
-            </div>
+            <div class="stat-icon blue"><i class="fas fa-file-alt"></i></div>
+            <div class="stat-info"><h3>{{ applications|length }}</h3><p>Total Applications</p></div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon yellow">
-                <i class="fas fa-clock"></i>
-            </div>
-            <div class="stat-info">
-                <h3>{{ applications|selectattr('status', 'equalto', 'submitted')|list|length }}</h3>
-                <p>Pending Review</p>
-            </div>
+            <div class="stat-icon yellow"><i class="fas fa-clock"></i></div>
+            <div class="stat-info"><h3>{{ applications|selectattr('status','ne','active')|selectattr('status','ne','draft')|list|length }}</h3><p>In Progress</p></div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon green">
-                <i class="fas fa-check-circle"></i>
-            </div>
-            <div class="stat-info">
-                <h3>{{ applications|selectattr('status', 'equalto', 'active')|list|length }}</h3>
-                <p>Active Scholarships</p>
-            </div>
+            <div class="stat-icon green"><i class="fas fa-check-circle"></i></div>
+            <div class="stat-info"><h3>{{ applications|selectattr('status','equalto','active')|list|length }}</h3><p>Active Scholarships</p></div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon purple">
-                <i class="fas fa-award"></i>
-            </div>
-            <div class="stat-info">
-                <h3>{{ available_scholarships|length }}</h3>
-                <p>Available Programs</p>
-            </div>
+            <div class="stat-icon purple"><i class="fas fa-award"></i></div>
+            <div class="stat-info"><h3>{{ available_scholarships|length }}</h3><p>Available Programs</p></div>
         </div>
     </div>
-    
+
     <div class="dashboard-grid">
-        <!-- My Applications -->
         <div class="dashboard-card">
             <div class="card-header">
                 <h3><i class="fas fa-file-alt"></i> My Applications</h3>
-                <a href="{{ url_for('student_scholarships') }}" class="btn btn-sm btn-outline">View All</a>
+                <a href="{{ url_for('student_scholarships') }}" class="btn btn-sm btn-outline">Browse</a>
             </div>
             <div class="card-body">
                 {% if applications %}
                 <div class="application-list">
-                    {% for app in applications[:5] %}
+                    {% for app in applications %}
                     <div class="application-item">
                         <div class="app-info">
                             <h4>{{ app.scholarship.name }}</h4>
-                            <p>Applied: {{ app.created_at.strftime('%B %d, %Y') }}</p>
+                            <p>Ref: {{ app.reference_number }} &bull; {{ app.created_at|ph_date }}</p>
                         </div>
                         <div class="app-status">
-                            <span class="status-badge status-{{ app.status }}">{{ app.status|replace('_', ' ')|title }}</span>
+                            <span class="status-badge status-{{ app.status }}">{{ app.status_label }}</span>
                         </div>
-                        <a href="{{ url_for('student_application_detail', application_id=app.id) }}" class="btn btn-sm btn-outline">
-                            View
-                        </a>
+                        <a href="{{ url_for('student_application_detail', application_id=app.id) }}" class="btn btn-sm btn-outline">View</a>
                     </div>
                     {% endfor %}
                 </div>
@@ -91,81 +63,20 @@
                 {% endif %}
             </div>
         </div>
-        
-        <!-- Upcoming Interviews -->
+
         <div class="dashboard-card">
-            <div class="card-header">
-                <h3><i class="fas fa-calendar-alt"></i> Upcoming Interviews</h3>
-            </div>
-            <div class="card-body">
-                {% if upcoming_interviews %}
-                <div class="interview-list">
-                    {% for interview in upcoming_interviews %}
-                    <div class="interview-item">
-                        <div class="interview-date">
-                            <span class="day">{{ interview.scheduled_date.strftime('%d') }}</span>
-                            <span class="month">{{ interview.scheduled_date.strftime('%b') }}</span>
-                        </div>
-                        <div class="interview-info">
-                            <h4>{{ interview.application.scholarship.name }}</h4>
-                            <p><i class="fas fa-clock"></i> {{ interview.scheduled_date.strftime('%I:%M %p') }}</p>
-                            <p><i class="fas fa-map-marker-alt"></i> {{ interview.location or 'Online' }}</p>
-                        </div>
-                        <div class="interview-actions">
-                            {% if not interview.student_confirmed %}
-                            <form action="{{ url_for('student_confirm_interview', interview_id=interview.id) }}" method="POST">
-                                <button type="submit" class="btn btn-sm btn-success">Confirm</button>
-                            </form>
-                            {% else %}
-                            <span class="status-badge status-confirmed">Confirmed</span>
-                            {% endif %}
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-                {% else %}
-                <div class="empty-state small">
-                    <i class="fas fa-calendar-check"></i>
-                    <p>No upcoming interviews</p>
-                </div>
-                {% endif %}
-            </div>
-        </div>
-        
-        <!-- Notifications -->
-        <div class="dashboard-card">
-            <div class="card-header">
-                <h3><i class="fas fa-bell"></i> Recent Notifications</h3>
-            </div>
+            <div class="card-header"><h3><i class="fas fa-bell"></i> Notifications</h3></div>
             <div class="card-body">
                 {% if notifications %}
-                <div class="notification-list">
-                    {% for notif in notifications %}
-                    <div class="notification-item {{ 'unread' if not notif.is_read }}">
-                        <div class="notif-icon {{ notif.notification_type }}">
-                            {% if notif.notification_type == 'success' %}
-                            <i class="fas fa-check-circle"></i>
-                            {% elif notif.notification_type == 'warning' %}
-                            <i class="fas fa-exclamation-triangle"></i>
-                            {% elif notif.notification_type == 'error' %}
-                            <i class="fas fa-times-circle"></i>
-                            {% else %}
-                            <i class="fas fa-info-circle"></i>
-                            {% endif %}
-                        </div>
-                        <div class="notif-content">
-                            <h4>{{ notif.title }}</h4>
-                            <p>{{ notif.message }}</p>
-                            <span class="notif-time">{{ notif.created_at.strftime('%B %d, %Y') }}</span>
-                        </div>
-                    </div>
-                    {% endfor %}
+                {% for n in notifications %}
+                <div class="notification-item">
+                    <strong>{{ n.title }}</strong>
+                    <p>{{ n.message }}</p>
+                    <small>{{ n.created_at|ph_datetime }}</small>
                 </div>
+                {% endfor %}
                 {% else %}
-                <div class="empty-state small">
-                    <i class="fas fa-bell-slash"></i>
-                    <p>No new notifications</p>
-                </div>
+                <p class="text-muted">No new notifications.</p>
                 {% endif %}
             </div>
         </div>

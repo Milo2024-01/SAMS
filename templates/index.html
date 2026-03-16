@@ -98,19 +98,15 @@
             <div class="scholarship-card">
                 <div class="scholarship-header">
                     <span class="scholarship-badge">{{ scholarship.scholarship_type|replace('_', ' ')|title }}</span>
-                    <span class="scholarship-amount">Up to {{ scholarship.coverage_levels.split(',')[0] if scholarship.coverage_levels else '100' }}%</span>
+                    <span class="scholarship-amount">{{ scholarship.coverage_percentage }}%</span>
                 </div>
                 <h3>{{ scholarship.name }}</h3>
                 <p>{{ scholarship.description[:100] }}{% if scholarship.description|length > 100 %}...{% endif %}</p>
                 <div class="scholarship-details">
-                    <div class="detail-item">
-                        <i class="fas fa-users"></i>
-                        <span>{{ scholarship.slots - scholarship.slots_filled }} of {{ scholarship.slots }} slots</span>
-                    </div>
-                    {% if scholarship.min_gpa %}
+                    {% if scholarship.maintaining_grade %}
                     <div class="detail-item">
                         <i class="fas fa-star"></i>
-                        <span>Min GPA: {{ scholarship.min_gpa }}</span>
+                        <span>Maintaining Grade: {{ scholarship.maintaining_grade }}</span>
                     </div>
                     {% endif %}
                 </div>

@@ -1,264 +1,313 @@
 {% extends "base.html" %}
-
-{% block title %}Document Verification - Registrar{% endblock %}
-{% block page_title %}Document Verification{% endblock %}
+{% block title %}Review Application{% endblock %}
+{% block page_title %}Review Application - {{ application.reference_number }}{% endblock %}
 
 {% block content %}
-<div class="review-page">
-    <!-- Application Header -->
-    <div class="application-header">
-        <div class="header-info">
-            <h2>{{ application.applicant.full_name }}</h2>
-            <span class="ref-number"><i class="fas fa-hashtag"></i> {{ application.reference_number }}</span>
-            <span class="status-badge status-{{ application.status }}">{{ application.status_label }}</span>
-        </div>
-        <div class="header-meta">
-            <span><i class="fas fa-graduation-cap"></i> {{ application.scholarship.name }}</span>
-            <span><i class="fas fa-user"></i> {{ 'New Student' if application.applicant_type == 'new' else 'Continuing Student' }}</span>
-        </div>
-    </div>
-    
-    <!-- Document Verification -->
-    <div class="form-card">
-        <div class="card-header">
-            <h3><i class="fas fa-clipboard-check"></i> Document Verification (Step 8)</h3>
-        </div>
-        
-        <p class="instruction">Verify the completeness and authenticity of each document:</p>
-        
-        <div class="documents-verification">
-            {% for doc in documents %}
-            <div class="document-verify-item" id="doc-{{ doc.id }}">
-                <div class="doc-info">
-                    <i class="fas fa-file-pdf fa-2x"></i>
-                    <div class="doc-details">
-                        <strong>{{ doc.document_label or doc.document_type | replace('_', ' ') | title }}</strong>
-                        <span class="filename">{{ doc.original_filename }}</span>
-                        <a href="{{ url_for('uploaded_file', filename=doc.filename) }}" target="_blank" class="view-link">
-                            <i class="fas fa-external-link-alt"></i> View Document
-                        </a>
-                    </div>
+<div class="row">
+    <!-- Application Info -->
+    <div class="col-md-8">
+        <div class="dashboard-card">
+            <div class="card-header"><h3><i class="fas fa-user"></i> Applicant Information</h3></div>
+            <div class="card-body">
+                <div class="detail-grid">
+                    <div class="detail-item"><span class="detail-label">Name</span><span class="detail-value">{{ application.applicant.full_name }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Email</span><span class="detail-value">{{ application.applicant.email }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Student ID</span><span class="detail-value">{{ application.applicant.student_number or 'N/A' }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Scholarship</span><span class="detail-value">{{ application.scholarship.name }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Type</span><span class="detail-value">{{ application.scholarship.scholarship_type }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Status</span><span class="detail-value"><span class="status-badge status-{{ application.status }}">{{ application.status_label }}</span></span></div>
                 </div>
-                <div class="doc-verification">
-                    {% if doc.is_verified %}
-                    <span class="verified-badge">
-                        <i class="fas fa-check-circle"></i> Verified
-                        {% if doc.is_authentic %}(Authentic){% endif %}
-                    </span>
+                {% if application.gpa %}
+                <div class="detail-item mt-3"><span class="detail-label">GPA</span><span class="detail-value">{{ application.gpa }}</span></div>
+                {% endif %}
+                {% if application.monthly_income or application.family_income %}
+                <div class="detail-item mt-3"><span class="detail-label">Monthly Income</span><span class="detail-value">{{ application.monthly_income or '-' }}</span></div>
+                <div class="detail-item"><span class="detail-label">Family Income</span><span class="detail-value">{{ application.family_income or '-' }}</span></div>
+                {% endif %}
+                {% if application.job_title %}
+                <div class="detail-item"><span class="detail-label">Job Title</span><span class="detail-value">{{ application.job_title }}</span></div>
+                <div class="detail-item"><span class="detail-label">Employer</span><span class="detail-value">{{ application.employer_name or '-' }}</span></div>
+                {% endif %}
+                {% if application.essay %}
+                <div class="mt-3"><strong>Essay / Statement:</strong><p class="mt-1">{{ application.essay }}</p></div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Documents -->
+        <div class="dashboard-card mt-3">
+            <div class="card-header"><h3><i class="fas fa-file-alt"></i> Uploaded Documents</h3></div>
+            <div class="card-body">
+                {% if documents %}
+                <table class="data-table">
+                    <thead><tr><th>Document</th><th>Filename</th><th>Uploaded</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody>
+                        {% for doc in documents %}
+                        <tr id="doc-row-{{ doc.id }}">
+                            <td>{{ doc.document_type }}</td>
+                            <td>{{ doc.original_filename }}</td>
+                            <td>{{ doc.uploaded_at|ph_date }}</td>
+                            <td>
+                                <span id="status-{{ doc.id }}" class="status-badge status-{% if doc.is_rejected %}danger{% elif doc.is_verified %}active{% else %}pending{% endif %}">
+                                    {% if doc.is_rejected %}Rejected{% elif doc.is_verified %}Verified{% else %}Pending{% endif %}
+                                </span>
+                            </td>
+                            <td>
+                                <a href="{{ url_for('uploaded_file', filename=doc.filename) }}" target="_blank" class="btn btn-sm btn-outline">View</a>
+                                <span id="actions-{{ doc.id }}">
+                                    {% if not doc.is_verified and not doc.is_rejected %}
+                                    <button class="btn btn-sm btn-success verify-doc-btn" data-doc-id="{{ doc.id }}">
+                                        <i class="fas fa-check"></i> Verify
+                                    </button>
+                                    <button class="btn btn-sm btn-danger reject-doc-btn" data-doc-id="{{ doc.id }}">
+                                        <i class="fas fa-times"></i> Reject
+                                    </button>
+                                    {% elif doc.is_rejected %}
+                                    <button class="btn btn-sm btn-success verify-doc-btn" data-doc-id="{{ doc.id }}">
+                                        <i class="fas fa-check"></i> Verify
+                                    </button>
+                                    {% elif doc.is_verified %}
+                                    <button class="btn btn-sm btn-danger reject-doc-btn" data-doc-id="{{ doc.id }}">
+                                        <i class="fas fa-times"></i> Reject
+                                    </button>
+                                    {% endif %}
+                                </span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                
+                <div id="doc-status-summary" class="mt-3" style="padding:1rem;border-radius:8px;{% if all_verified %}background:var(--success-light);border:1px solid var(--success-color);{% elif any_rejected %}background:var(--danger-light);border:1px solid var(--danger-color);{% else %}background:var(--warning-light);border:1px solid var(--warning-color);{% endif %}">
+                    {% if all_verified %}
+                    <i class="fas fa-check-circle" style="color:var(--success-color);"></i> <strong>All documents verified!</strong> You can now approve this application.
+                    {% elif any_rejected %}
+                    <i class="fas fa-exclamation-circle" style="color:var(--danger-color);"></i> <strong>Some documents were rejected.</strong> You may reject the application or re-verify documents.
                     {% else %}
-                    <div class="verify-controls">
-                        <label class="checkbox-label">
-                            <input type="checkbox" class="doc-authentic" data-doc-id="{{ doc.id }}">
-                            <span class="checkmark"></span>
-                            Authentic
-                        </label>
-                        <label class="checkbox-label">
-                            <input type="checkbox" class="doc-complete" data-doc-id="{{ doc.id }}">
-                            <span class="checkmark"></span>
-                            Complete
-                        </label>
-                        <button type="button" class="btn btn-sm btn-success verify-btn" data-doc-id="{{ doc.id }}">
-                            <i class="fas fa-check"></i> Verify
-                        </button>
-                    </div>
+                    <i class="fas fa-clock" style="color:var(--warning-color);"></i> <strong>{{ pending_count }} document(s) pending verification.</strong> Please verify all documents before approving.
                     {% endif %}
                 </div>
+                {% else %}
+                <p class="text-muted">No documents uploaded yet.</p>
+                {% endif %}
             </div>
-            {% else %}
-            <p class="text-muted">No documents uploaded.</p>
-            {% endfor %}
         </div>
+
+        <!-- Marketing Endorsement Info -->
+        {% if application.marketing_endorser %}
+        <div class="dashboard-card mt-3">
+            <div class="card-header"><h3><i class="fas fa-bullhorn"></i> Marketing Endorsement</h3></div>
+            <div class="card-body">
+                <div class="detail-grid">
+                    <div class="detail-item"><span class="detail-label">Endorsed By</span><span class="detail-value">{{ application.marketing_endorser.full_name }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Endorsed At</span><span class="detail-value">{{ application.marketing_endorsed_at|ph_datetime }}</span></div>
+                </div>
+                {% if application.marketing_notes %}
+                <div class="mt-2"><strong>Notes:</strong><p>{{ application.marketing_notes }}</p></div>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
     </div>
-    
-    <!-- Application Summary -->
-    <div class="form-card">
-        <div class="card-header">
-            <h3><i class="fas fa-info-circle"></i> Application Summary</h3>
+
+    <!-- Action Panel -->
+    <div class="col-md-4">
+        {% if application.status == 'marketing_endorsed' %}
+        <div class="dashboard-card">
+            <div class="card-header"><h3><i class="fas fa-check-circle"></i> Verification Action</h3></div>
+            <div class="card-body">
+                <form method="POST" id="reviewForm" enctype="multipart/form-data">
+                    <div class="form-group">
+                        <label for="notes">Registrar Notes</label>
+                        <textarea name="notes" id="notes" class="form-control" rows="3" placeholder="Enter verification notes..."></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label>E-Signature (Upload Image) <span class="required">*</span></label>
+                        <input type="file" name="signature_file" id="signatureFile" class="form-control" accept=".png,.jpg,.jpeg" onchange="previewSignature(this)">
+                        <small class="text-muted">Upload your signature image (PNG, JPG)</small>
+                        <div id="signaturePreview" style="margin-top:0.5rem;display:none;">
+                            <img id="sigPreviewImg" src="" alt="Signature Preview" style="max-height:100px;border:1px solid #ccc;border-radius:4px;">
+                        </div>
+                    </div>
+
+                    <div class="form-actions mt-3">
+                        <button type="submit" name="action" value="verify" id="approveBtn" class="btn btn-success btn-block" {% if not all_verified %}disabled{% endif %}>
+                            <i class="fas fa-check"></i> Verify & Approve
+                        </button>
+                        {% if not all_verified %}
+                        <p class="text-muted small mt-2"><i class="fas fa-info-circle"></i> Verify all documents first to enable this button.</p>
+                        {% endif %}
+                        <button type="submit" name="action" value="reject" class="btn btn-danger btn-block mt-2">
+                            <i class="fas fa-times"></i> Reject Application
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
-        
-        <div class="summary-grid">
-            <div class="summary-item">
-                <label>School</label>
-                <span>{{ application.school_name or '-' }}</span>
+        {% else %}
+        <div class="dashboard-card">
+            <div class="card-header"><h3><i class="fas fa-info-circle"></i> Status</h3></div>
+            <div class="card-body">
+                <p>This application is currently <strong>{{ application.status_label }}</strong>.</p>
+                {% if application.registrar_signature %}
+                <div class="mt-3">
+                    <strong>Your Signature:</strong><br>
+                    <img src="{{ url_for('uploaded_file', filename=application.registrar_signature) }}" alt="Registrar Signature" style="max-width: 100%; border: 1px solid #eee; border-radius: 4px; margin-top: 0.5rem;">
+                </div>
+                {% endif %}
             </div>
-            <div class="summary-item">
-                <label>Course</label>
-                <span>{{ application.course or '-' }}</span>
-            </div>
-            <div class="summary-item">
-                <label>Year Level</label>
-                <span>{{ application.year_level or '-' }}</span>
-            </div>
-            <div class="summary-item">
-                <label>GPA</label>
-                <span>{{ application.gpa or '-' }}</span>
-            </div>
-            <div class="summary-item">
-                <label>Lowest Grade</label>
-                <span>{{ application.lowest_grade or '-' }}</span>
-            </div>
-            {% if application.honors_status %}
-            <div class="summary-item">
-                <label>Honors Status</label>
-                <span>{{ application.honors_status | replace('_', ' ') | title }}</span>
-            </div>
-            {% endif %}
         </div>
-    </div>
-    
-    <!-- Endorsement Decision -->
-    <div class="form-card">
-        <div class="card-header">
-            <h3><i class="fas fa-stamp"></i> Endorsement Decision (Step 9)</h3>
+        {% endif %}
+
+        <!-- Workflow History -->
+        <div class="dashboard-card mt-3">
+            <div class="card-header"><h3><i class="fas fa-history"></i> Workflow History</h3></div>
+            <div class="card-body">
+                {% for entry in history %}
+                <div class="history-item" style="border-left: 3px solid var(--primary); padding-left: 1rem; margin-bottom: 1rem;">
+                    <strong>{{ entry.action }}</strong>
+                    <div class="text-muted small">{{ entry.performer.full_name }} — {{ entry.performed_at|ph_datetime }}</div>
+                    {% if entry.notes %}<p class="small mt-1">{{ entry.notes }}</p>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
         </div>
-        
-        <form method="POST" action="{{ url_for('registrar_review_application', application_id=application.id) }}">
-            <div class="form-group">
-                <label for="notes">Verification Notes</label>
-                <textarea id="notes" name="notes" rows="3" placeholder="Add notes about document verification..."></textarea>
-            </div>
-            
-            <div class="endorsement-notice">
-                <i class="fas fa-info-circle"></i>
-                <p>By approving this application, you will sign the Scholarship Endorsement Form and forward it to the Interview Panel.</p>
-            </div>
-            
-            <div class="form-actions">
-                <button type="submit" name="action" value="reject" class="btn btn-danger">
-                    <i class="fas fa-times"></i> Reject (Return Documents)
-                </button>
-                <button type="submit" name="action" value="approve" class="btn btn-success">
-                    <i class="fas fa-check"></i> Approve & Sign Endorsement Form
-                </button>
-            </div>
-        </form>
     </div>
 </div>
 
 <script>
-document.querySelectorAll('.verify-btn').forEach(btn => {
-    btn.addEventListener('click', async function() {
+// Signature file preview
+function previewSignature(input) {
+    const preview = document.getElementById('signaturePreview');
+    const previewImg = document.getElementById('sigPreviewImg');
+    if (input.files && input.files[0]) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            previewImg.src = e.target.result;
+            preview.style.display = 'block';
+        };
+        reader.readAsDataURL(input.files[0]);
+    } else {
+        preview.style.display = 'none';
+    }
+}
+
+// Verify individual document via AJAX
+document.querySelectorAll('.verify-doc-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
         const docId = this.dataset.docId;
-        const container = document.getElementById('doc-' + docId);
-        const isAuthentic = container.querySelector('.doc-authentic').checked;
-        const isComplete = container.querySelector('.doc-complete').checked;
-        
-        const response = await fetch(`/registrar/document/${docId}/verify`, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-            body: `is_authentic=${isAuthentic}&is_complete=${isComplete}`
+        fetch(`/registrar/document/${docId}/verify`, { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                document.getElementById(`status-${docId}`).innerHTML = 'Verified';
+                document.getElementById(`status-${docId}`).className = 'status-badge status-active';
+                document.getElementById(`actions-${docId}`).innerHTML = `
+                    <button class="btn btn-sm btn-danger reject-doc-btn" data-doc-id="${docId}">
+                        <i class="fas fa-times"></i> Reject
+                    </button>
+                `;
+                attachRejectHandler(docId);
+                checkAllDocuments();
+            }
         });
-        
-        if (response.ok) {
-            container.querySelector('.doc-verification').innerHTML = `
-                <span class="verified-badge">
-                    <i class="fas fa-check-circle"></i> Verified ${isAuthentic ? '(Authentic)' : ''}
-                </span>
-            `;
-        }
     });
 });
-</script>
 
-<style>
-.application-header {
-    background: white;
-    padding: 1.5rem;
-    border-radius: 12px;
-    margin-bottom: 1.5rem;
-    box-shadow: var(--card-shadow);
+// Reject individual document via AJAX
+function attachRejectHandler(docId) {
+    const btn = document.querySelector(`#actions-${docId} .reject-doc-btn`);
+    if (btn) {
+        btn.addEventListener('click', function() {
+            const reason = prompt('Enter rejection reason (optional):');
+            fetch(`/registrar/document/${docId}/reject`, { 
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: `notes=${encodeURIComponent(reason || '')}`
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    document.getElementById(`status-${docId}`).innerHTML = 'Rejected';
+                    document.getElementById(`status-${docId}`).className = 'status-badge status-danger';
+                    document.getElementById(`actions-${docId}`).innerHTML = `
+                        <button class="btn btn-sm btn-success verify-doc-btn" data-doc-id="${docId}">
+                            <i class="fas fa-check"></i> Verify
+                        </button>
+                    `;
+                    attachVerifyHandler(docId);
+                    checkAllDocuments();
+                }
+            });
+        });
+    }
 }
-.header-info {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    flex-wrap: wrap;
+
+function attachVerifyHandler(docId) {
+    const btn = document.querySelector(`#actions-${docId} .verify-doc-btn`);
+    if (btn) {
+        btn.addEventListener('click', function() {
+            fetch(`/registrar/document/${docId}/verify`, { method: 'POST' })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    document.getElementById(`status-${docId}`).innerHTML = 'Verified';
+                    document.getElementById(`status-${docId}`).className = 'status-badge status-active';
+                    document.getElementById(`actions-${docId}`).innerHTML = `
+                        <button class="btn btn-sm btn-danger reject-doc-btn" data-doc-id="${docId}">
+                            <i class="fas fa-times"></i> Reject
+                        </button>
+                    `;
+                    attachRejectHandler(docId);
+                    checkAllDocuments();
+                }
+            });
+        });
+    }
 }
-.ref-number {
-    background: var(--background-color);
-    padding: 4px 12px;
-    border-radius: 4px;
-    font-family: monospace;
+
+// Initialize reject handlers
+document.querySelectorAll('.reject-doc-btn').forEach(btn => {
+    attachRejectHandler(btn.dataset.docId);
+});
+
+// Check if all documents are verified and update UI
+function checkAllDocuments() {
+    const statuses = document.querySelectorAll('[id^="status-"]');
+    let allVerified = true;
+    let anyRejected = false;
+    let pendingCount = 0;
+    
+    statuses.forEach(s => {
+        if (s.textContent.trim() === 'Pending') {
+            allVerified = false;
+            pendingCount++;
+        } else if (s.textContent.trim() === 'Rejected') {
+            allVerified = false;
+            anyRejected = true;
+        }
+    });
+    
+    const approveBtn = document.getElementById('approveBtn');
+    const summaryDiv = document.getElementById('doc-status-summary');
+    
+    if (allVerified) {
+        approveBtn.disabled = false;
+        summaryDiv.style.background = 'var(--success-light)';
+        summaryDiv.style.border = '1px solid var(--success-color)';
+        summaryDiv.innerHTML = '<i class="fas fa-check-circle" style="color:var(--success-color);"></i> <strong>All documents verified!</strong> You can now approve this application.';
+    } else if (anyRejected) {
+        approveBtn.disabled = true;
+        summaryDiv.style.background = 'var(--danger-light)';
+        summaryDiv.style.border = '1px solid var(--danger-color)';
+        summaryDiv.innerHTML = '<i class="fas fa-exclamation-circle" style="color:var(--danger-color);"></i> <strong>Some documents were rejected.</strong> You may reject the application or re-verify documents.';
+    } else {
+        approveBtn.disabled = true;
+        summaryDiv.style.background = 'var(--warning-light)';
+        summaryDiv.style.border = '1px solid var(--warning-color)';
+        summaryDiv.innerHTML = `<i class="fas fa-clock" style="color:var(--warning-color);"></i> <strong>${pendingCount} document(s) pending verification.</strong> Please verify all documents before approving.`;
+    }
 }
-.header-meta {
-    margin-top: 1rem;
-    display: flex;
-    gap: 2rem;
-    color: var(--text-secondary);
-}
-.instruction {
-    margin-bottom: 1.5rem;
-    color: var(--text-secondary);
-}
-.document-verify-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 1rem;
-    background: var(--background-color);
-    border-radius: 8px;
-    margin-bottom: 1rem;
-}
-.doc-info {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-}
-.doc-info i {
-    color: var(--primary-color);
-}
-.doc-details {
-    display: flex;
-    flex-direction: column;
-}
-.filename {
-    font-size: 0.85rem;
-    color: var(--text-secondary);
-}
-.view-link {
-    font-size: 0.85rem;
-    color: var(--primary-color);
-}
-.verify-controls {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-}
-.verified-badge {
-    color: #28a745;
-    font-weight: 600;
-}
-.verified-badge i {
-    margin-right: 0.25rem;
-}
-.summary-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 1rem;
-}
-.summary-item label {
-    display: block;
-    font-size: 0.85rem;
-    color: var(--text-secondary);
-}
-.summary-item span {
-    font-weight: 600;
-}
-.endorsement-notice {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
-    padding: 1rem;
-    background: #e8f4fd;
-    border-radius: 8px;
-    margin-bottom: 1.5rem;
-}
-.endorsement-notice i {
-    color: var(--primary-color);
-    margin-top: 2px;
-}
-.endorsement-notice p {
-    margin: 0;
-}
-</style>
+</script>
 {% endblock %}

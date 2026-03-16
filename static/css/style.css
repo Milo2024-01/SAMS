@@ -674,23 +674,35 @@ img {
     align-items: center;
 }
 
-.input-group i {
+.input-group > i {
     position: absolute;
     left: 1rem;
     color: var(--text-muted);
+    z-index: 1;
+    pointer-events: none;
 }
 
 .input-group input {
     padding-left: 2.75rem;
+    padding-right: 2.75rem;
 }
 
 .password-toggle {
     position: absolute;
     right: 0.75rem;
+    top: 50%;
+    transform: translateY(-50%);
     background: none;
     border: none;
     color: var(--text-muted);
     cursor: pointer;
+    z-index: 10;
+    padding: 0.5rem;
+}
+
+.password-toggle i {
+    position: static;
+    pointer-events: none;
 }
 
 /* Checkbox */

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Marketing Dashboard{% endblock %}
+{% block page_title %}Marketing Dashboard{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <div class="welcome-section">
+        <div class="welcome-text">
+            <h2>Welcome, {{ current_user.first_name }}!</h2>
+            <p>Manage and endorse scholarship applicants.</p>
+        </div>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-icon yellow"><i class="fas fa-clock"></i></div>
+            <div class="stat-info"><h3>{{ pending }}</h3><p>Pending Endorsement</p></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon green"><i class="fas fa-check-circle"></i></div>
+            <div class="stat-info"><h3>{{ endorsed }}</h3><p>Endorsed</p></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon blue"><i class="fas fa-file-alt"></i></div>
+            <div class="stat-info"><h3>{{ total }}</h3><p>Total Applications</p></div>
+        </div>
+    </div>
+
+    <div class="dashboard-card">
+        <div class="card-header">
+            <h3><i class="fas fa-list"></i> Recent Applications</h3>
+            <a href="{{ url_for('marketing_endorsees') }}" class="btn btn-sm btn-outline">View All</a>
+        </div>
+        <div class="card-body">
+            {% if recent %}
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr><th>Ref #</th><th>Applicant</th><th>Scholarship</th><th>Status</th><th>Submitted</th><th>Action</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for app in recent %}
+                        <tr>
+                            <td>{{ app.reference_number }}</td>
+                            <td>{{ app.applicant.full_name }}</td>
+                            <td>{{ app.scholarship.name }}</td>
+                            <td><span class="status-badge status-{{ app.status }}">{{ app.status_label }}</span></td>
+                            <td>{{ app.submitted_at|ph_date }}</td>
+                            <td><a href="{{ url_for('marketing_review', application_id=app.id) }}" class="btn btn-sm btn-primary">Review</a></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="empty-state"><i class="fas fa-inbox"></i><h4>No applications yet</h4></div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

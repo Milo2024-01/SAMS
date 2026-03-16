@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Review Application{% endblock %}
+{% block page_title %}Review Application - {{ application.reference_number }}{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8">
+        <!-- Applicant Info -->
+        <div class="dashboard-card">
+            <div class="card-header"><h3><i class="fas fa-user"></i> Applicant Information</h3></div>
+            <div class="card-body">
+                <div class="detail-grid">
+                    <div class="detail-item"><span class="detail-label">Name</span><span class="detail-value">{{ application.applicant.full_name }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Email</span><span class="detail-value">{{ application.applicant.email }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Student ID</span><span class="detail-value">{{ application.applicant.student_number or 'N/A' }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Scholarship</span><span class="detail-value">{{ application.scholarship.name }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Type</span><span class="detail-value">{{ application.scholarship.scholarship_type }}</span></div>
+                    <div class="detail-item"><span class="detail-label">Coverage</span><span class="detail-value">{{ application.coverage_percentage or application.scholarship.coverage_percentage }}%</span></div>
+                    <div class="detail-item"><span class="detail-label">Status</span><span class="detail-value"><span class="status-badge status-{{ application.status }}">{{ application.status_label }}</span></span></div>
+                </div>
+                {% if application.gpa %}<div class="detail-item mt-3"><span class="detail-label">GPA</span><span class="detail-value">{{ application.gpa }}</span></div>{% endif %}
+                {% if application.essay %}<div class="mt-3"><strong>Essay:</strong><p>{{ application.essay }}</p></div>{% endif %}
+            </div>
+        </div>
+
+        <!-- Documents -->
+        <div class="dashboard-card mt-3">
+            <div class="card-header"><h3><i class="fas fa-file-alt"></i> Documents</h3></div>
+            <div class="card-body">
+                {% if documents %}
+                <table class="data-table">
+                    <thead><tr><th>Document</th><th>Filename</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody>
+                        {% for doc in documents %}
+                        <tr>
+                            <td>{{ doc.document_type }}</td>
+                            <td>{{ doc.original_filename }}</td>
+                            <td><span class="status-badge status-{% if doc.is_verified %}active{% else %}pending{% endif %}">{{ 'Verified' if doc.is_verified else 'Pending' }}</span></td>
+                            <td><a href="{{ url_for('uploaded_file', filename=doc.filename) }}" target="_blank" class="btn btn-sm btn-outline">View</a></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}<p class="text-muted">No documents.</p>{% endif %}
+            </div>
+        </div>
+
+        <!-- Previous Stages Summary -->
+        <div class="dashboard-card mt-3">
+            <div class="card-header"><h3><i class="fas fa-route"></i> Workflow Summary</h3></div>
+            <div class="card-body">
+                {% if application.marketing_endorser %}
+                <div class="mb-3" style="border-left:3px solid #17a2b8;padding-left:1rem;">
+                    <strong><i class="fas fa-bullhorn"></i> Marketing</strong>: Endorsed by {{ application.marketing_endorser.full_name }}
+                    {% if application.marketing_endorsed_at %} on {{ application.marketing_endorsed_at|ph_date }}{% endif %}
+                </div>
+                {% endif %}
+                {% if application.registrar %}
+                <div class="mb-3" style="border-left:3px solid #28a745;padding-left:1rem;">
+                    <strong><i class="fas fa-university"></i> Registrar</strong>: Verified by {{ application.registrar.full_name }}
+                    {% if application.registrar_verified_at %} on {{ application.registrar_verified_at|ph_date }}{% endif %}
+                    {% if application.registrar_signature %}<br><img src="{{ url_for('uploaded_file', filename=application.registrar_signature) }}" alt="sig" style="max-width:150px;margin-top:0.25rem;">{% endif %}
+                </div>
+                {% endif %}
+                {% if application.coordinator %}
+                <div class="mb-3" style="border-left:3px solid #ffc107;padding-left:1rem;">
+                    <strong><i class="fas fa-user-tie"></i> Coordinator</strong>: Approved by {{ application.coordinator.full_name }}
+                    {% if application.coordinator_approved_at %} on {{ application.coordinator_approved_at|ph_date }}{% endif %}
+                    {% if application.coordinator_notes %}<p class="small text-muted">{{ application.coordinator_notes }}</p>{% endif %}
+                    {% if application.coordinator_signature %}<br><img src="{{ url_for('uploaded_file', filename=application.coordinator_signature) }}" alt="sig" style="max-width:150px;margin-top:0.25rem;">{% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Action Panel -->
+    <div class="col-md-4">
+        {% if application.status == 'coordinator_approved' %}
+        <div class="dashboard-card">
+            <div class="card-header"><h3><i class="fas fa-stamp"></i> OIC Confirmation</h3></div>
+            <div class="card-body">
+                <form method="POST" id="reviewForm" enctype="multipart/form-data">
+                    <div class="form-group">
+                        <label for="notes">OIC Notes</label>
+                        <textarea name="notes" id="notes" class="form-control" rows="3" placeholder="Confirmation notes..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>E-Signature (Upload Image) <span class="required">*</span></label>
+                        <input type="file" name="signature_file" id="signatureFile" class="form-control" accept=".png,.jpg,.jpeg" onchange="previewSignature(this)">
+                        <small class="text-muted">Upload your signature image (PNG, JPG)</small>
+                        <div id="signaturePreview" style="margin-top:0.5rem;display:none;">
+                            <img id="sigPreviewImg" src="" alt="Signature Preview" style="max-height:100px;border:1px solid #ccc;border-radius:4px;">
+                        </div>
+                    </div>
+                    <button type="submit" name="action" value="confirm" class="btn btn-success btn-block"><i class="fas fa-check"></i> Confirm & Approve</button>
+                    <button type="submit" name="action" value="reject" class="btn btn-danger btn-block mt-2"><i class="fas fa-times"></i> Reject</button>
+                </form>
+            </div>
+        </div>
+        {% else %}
+        <div class="dashboard-card">
+            <div class="card-header"><h3><i class="fas fa-info-circle"></i> Status</h3></div>
+            <div class="card-body">
+                <p>Status: <strong>{{ application.status_label }}</strong></p>
+                {% if application.oic_signature %}
+                <div class="mt-3"><strong>Your Signature:</strong><br><img src="{{ url_for('uploaded_file', filename=application.oic_signature) }}" alt="OIC Signature" style="max-width:100%;border:1px solid #eee;border-radius:4px;margin-top:0.5rem;"></div>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Workflow History -->
+        <div class="dashboard-card mt-3">
+            <div class="card-header"><h3><i class="fas fa-history"></i> History</h3></div>
+            <div class="card-body">
+                {% for entry in history %}
+                <div style="border-left:3px solid var(--primary);padding-left:1rem;margin-bottom:1rem;">
+                    <strong>{{ entry.action }}</strong>
+                    <div class="text-muted small">{{ entry.performer.full_name }} — {{ entry.performed_at|ph_datetime }}</div>
+                    {% if entry.notes %}<p class="small mt-1">{{ entry.notes }}</p>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function previewSignature(input) {
+    const preview = document.getElementById('signaturePreview');
+    const previewImg = document.getElementById('sigPreviewImg');
+    if (input.files && input.files[0]) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            previewImg.src = e.target.result;
+            preview.style.display = 'block';
+        };
+        reader.readAsDataURL(input.files[0]);
+    } else {
+        preview.style.display = 'none';
+    }
+}
+</script>
+{% endblock %}

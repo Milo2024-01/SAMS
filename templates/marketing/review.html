@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Review Application{% endblock %}
+{% block page_title %}Review Application – {{ application.reference_number }}{% endblock %}
+
+{% block content %}
+<div class="dashboard-grid">
+    <!-- Application Info -->
+    <div class="dashboard-card">
+        <div class="card-header"><h3><i class="fas fa-user"></i> Applicant Information</h3></div>
+        <div class="card-body">
+            <div class="info-grid">
+                <div class="info-item"><label>Name</label><p>{{ application.applicant.full_name }}</p></div>
+                <div class="info-item"><label>Email</label><p>{{ application.applicant.email }}</p></div>
+                <div class="info-item"><label>Phone</label><p>{{ application.applicant.phone or '-' }}</p></div>
+                <div class="info-item"><label>Status</label><p><span class="status-badge status-{{ application.status }}">{{ application.status_label }}</span></p></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scholarship Info -->
+    <div class="dashboard-card">
+        <div class="card-header"><h3><i class="fas fa-award"></i> Scholarship Details</h3></div>
+        <div class="card-body">
+            <div class="info-grid">
+                <div class="info-item"><label>Scholarship</label><p>{{ application.scholarship.name }}</p></div>
+                <div class="info-item"><label>Type</label><p>{{ application.scholarship.type_label }}</p></div>
+                <div class="info-item"><label>Coverage</label><p>{{ application.scholarship.min_percentage }}% – {{ application.scholarship.max_percentage }}%</p></div>
+                <div class="info-item"><label>Interview Required</label><p>{{ 'Yes' if application.scholarship.requires_interview else 'No' }}</p></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Academic / Financial -->
+    <div class="dashboard-card">
+        <div class="card-header"><h3><i class="fas fa-graduation-cap"></i> Academic & Financial</h3></div>
+        <div class="card-body">
+            <div class="info-grid">
+                <div class="info-item"><label>School</label><p>{{ application.school_name or '-' }}</p></div>
+                <div class="info-item"><label>Course</label><p>{{ application.course or '-' }}</p></div>
+                <div class="info-item"><label>Year Level</label><p>{{ application.year_level or '-' }}</p></div>
+                <div class="info-item"><label>GPA</label><p>{{ application.gpa or '-' }}</p></div>
+                <div class="info-item"><label>Monthly Income</label><p>{{ application.monthly_income or '-' }}</p></div>
+                <div class="info-item"><label>Employer</label><p>{{ application.employer_name or '-' }}</p></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Documents -->
+    <div class="dashboard-card">
+        <div class="card-header"><h3><i class="fas fa-paperclip"></i> Uploaded Documents</h3></div>
+        <div class="card-body">
+            {% if documents %}
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead><tr><th>Document</th><th>File</th><th>Uploaded</th></tr></thead>
+                    <tbody>
+                        {% for doc in documents %}
+                        <tr>
+                            <td>{{ doc.document_label or doc.document_type }}</td>
+                            <td><a href="{{ url_for('uploaded_file', filename=doc.filename) }}" target="_blank">{{ doc.original_filename }}</a></td>
+                            <td>{{ doc.uploaded_at|ph_date }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p>No documents uploaded.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Action Form -->
+{% if application.status == 'submitted' %}
+<div class="dashboard-card" style="margin-top:1.5rem;">
+    <div class="card-header"><h3><i class="fas fa-gavel"></i> Endorsement Action</h3></div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('marketing_review', application_id=application.id) }}">
+            <div class="form-group">
+                <label for="notes">Notes</label>
+                <textarea name="notes" id="notes" class="form-control" rows="3" placeholder="Optional notes..."></textarea>
+            </div>
+            <div class="form-actions" style="margin-top:1rem;">
+                <button type="submit" name="action" value="endorse" class="btn btn-success"><i class="fas fa-check"></i> Endorse Applicant</button>
+                <button type="submit" name="action" value="return" class="btn btn-danger"><i class="fas fa-undo"></i> Return to Applicant</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
